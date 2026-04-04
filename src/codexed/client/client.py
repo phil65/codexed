@@ -129,6 +129,7 @@ class CodexClient:
         on_mcp_elicitation: McpElicitationHandler | None = None,
         mcp_elicitation_for_approvals: bool = False,
         transport: Transport | None = None,
+        instrument: bool = False,
     ) -> None:
         """Initialize the Codex app-server client.
 
@@ -155,6 +156,8 @@ class CodexClient:
                 are ignored (they are only used to build the default
                 ``StdioTransport``).  Pass a ``WebSocketTransport`` here to
                 connect to a remote app-server.
+            instrument: If True, wrap turn streams with OpenTelemetry
+                spans via logfire. Requires ``codexed[instrumentation]``.
         """
         tp = transport or StdioTransport(
             command=codex_command,
@@ -173,6 +176,7 @@ class CodexClient:
         self._active_threads: set[str] = set()
         self._mcp_elicitation_enabled = on_mcp_elicitation is not None
         self._mcp_elicitation_for_approvals = mcp_elicitation_for_approvals
+        self.instrument = instrument
         self._server_request_handlers: dict[str, ServerRequestHandler] = {}
         self.fs = CodexFS(self)
         self.skills = CodexSkills(self)

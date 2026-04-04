@@ -17,6 +17,8 @@ from codexed.models import (
     ErrorMessage,
     ErrorNotification,
     ExternalSandboxSandboxPolicy,
+    ItemCompletedEvent,
+    ItemStartedEvent,
     ReadOnlySandboxPolicy,
     ReviewStartParams,
     ReviewStartResponse,
@@ -119,6 +121,9 @@ class Session:
     ) -> AsyncIterator[CodexEvent]:
         """Start a turn and stream events.
 
+        When ``instrument=True`` was passed to :class:`CodexClient`, events
+        are automatically wrapped with OpenTelemetry spans via logfire.
+
         Args:
             user_input: User input as string or list of input items (text/image)
             model: Optional model override for this turn
@@ -136,6 +141,43 @@ class Session:
         Yields:
             CodexEvent: Streaming events from the turn
         """
+        raw = self._turn_stream_raw(
+            user_input,
+            model=model,
+            effort=effort,
+            approval_policy=approval_policy,
+            approvals_reviewer=approvals_reviewer,
+            cwd=cwd,
+            sandbox_policy=sandbox_policy,
+            output_schema=output_schema,
+            personality=personality,
+            service_tier=service_tier,
+            summary=summary,
+            collaboration_mode=collaboration_mode,
+        )
+        if self._client.instrument:
+            async for event in self._instrument_stream(raw, user_input, model):
+                yield event
+        else:
+            async for event in raw:
+                yield event
+
+    async def _turn_stream_raw(
+        self,
+        user_input: str | Sequence[UserInput],
+        *,
+        model: str | None = None,
+        effort: ReasoningEffort | None = None,
+        approval_policy: AskForApproval | None = None,
+        approvals_reviewer: ApprovalsReviewer | None = None,
+        cwd: str | None = None,
+        sandbox_policy: SandboxMode | SandboxPolicy | None = None,
+        output_schema: dict[str, Any] | type[Any] | None = None,
+        personality: Personality | None = None,
+        service_tier: ServiceTier | None = None,
+        summary: ReasoningSummary | None = None,
+        collaboration_mode: CollaborationMode | None = None,
+    ) -> AsyncIterator[CodexEvent]:
         # Handle output_schema - convert type to JSON Schema if needed
         match output_schema:
             case None:
@@ -207,6 +249,73 @@ class Session:
         finally:
             if turn_key in self._client._turn_queues:
                 del self._client._turn_queues[turn_key]
+
+    async def _instrument_stream(
+        self,
+        stream: AsyncIterator[CodexEvent],
+        user_input: str | Sequence[UserInput],
+        model: str | None,
+    ) -> AsyncIterator[CodexEvent]:
+        """Wrap an event stream with logfire instrumentation."""
+        from logfire import Logfire
+        from logfire._internal.integrations.llm_providers.semconv import (
+            INPUT_MESSAGES,
+            OPERATION_NAME,
+            PROVIDER_NAME,
+            REQUEST_MODEL,
+            RESPONSE_MODEL,
+            SYSTEM,
+            ChatMessage,
+            TextPart,
+        )
+        from logfire._internal.utils import handle_internal_errors
+
+        from codexed.instrumentation import TurnState
+
+        logfire_instance = Logfire()
+        logfire_codex = logfire_instance.with_settings(custom_scope_suffix="codexed")
+
+        prompt = user_input if isinstance(user_input, str) else None
+        input_messages: list[ChatMessage] = []
+        if prompt:
+            part = TextPart(type="text", content=prompt)
+            input_messages = [ChatMessage(role="user", parts=[part])]
+
+        span_data: dict[str, Any] = {
+            OPERATION_NAME: "invoke_agent",
+            PROVIDER_NAME: "openai",
+            SYSTEM: "openai",
+        }
+        if input_messages:
+            span_data[INPUT_MESSAGES] = input_messages
+        if model:
+            span_data[REQUEST_MODEL] = model
+            span_data[RESPONSE_MODEL] = model
+
+        with logfire_codex.span("invoke_agent", **span_data) as root_span:
+            state = TurnState(
+                logfire=logfire_codex,
+                root_span=root_span,
+                prompt=prompt,
+            )
+            try:
+                async for event in stream:
+                    with handle_internal_errors:
+                        match event:
+                            case ItemStartedEvent(params=params):
+                                state.handle_item_started(params.item)
+                            case ItemCompletedEvent(params=params):
+                                state.handle_item_completed(params)
+                            case TurnCompletedEvent(params=params):
+                                state.handle_turn_completed(params)
+                            case ThreadTokenUsageUpdatedEvent() as usage_event:
+                                usage = usage_event.params.token_usage
+                                state.record_usage(usage.total)
+                            case _:
+                                pass
+                    yield event
+            finally:
+                state.close()
 
     async def turn_steer(
         self,

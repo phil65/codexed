@@ -44,6 +44,7 @@ Source = "https://github.com/phil65/codexed"
 
 [project.optional-dependencies]
 websocket = ["websockets>=13.0"]
+instrumentation = ["logfire>=4.31.0"]
 
 [dependency-groups]
 dev = [
