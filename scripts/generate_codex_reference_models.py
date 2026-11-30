@@ -101,7 +101,7 @@ def generate_models(schema_path: Path) -> None:
         "--output-model-type",
         "pydantic_v2.BaseModel",
         "--target-python-version",
-        "3.13",
+        "3.14",
         "--target-pydantic-version",
         "2",
         "--use-standard-collections",
