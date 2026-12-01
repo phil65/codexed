@@ -101,6 +101,35 @@ async with CodexClient(mcp_servers=mcp_servers) as client:
     )
 ```
 
+### Realtime voice (WebRTC)
+
+A WebRTC peer (a browser `RTCPeerConnection`, or `aiortc`) makes an SDP offer with an
+audio track and an `oai-events` data channel. Codex creates the call and returns the SDP
+answer; audio then flows between the peer and OpenAI directly.
+
+```python
+from codexed import CodexClient, RealtimeError
+from codexed.models import WebrtcThreadRealtimeStartTransport
+
+async with CodexClient() as client:
+    session = await client.thread_start(cwd=".")
+    transport = WebrtcThreadRealtimeStartTransport(sdp=offer)
+    try:
+        async with session.realtime("audio", transport=transport, version="v3", voice="cove") as rt:
+            send_answer_to_peer(rt.sdp_answer)
+            async for event in rt:  # transcripts, items, handoffs, closed
+                ...
+    except RealtimeError as e:  # e.g. an invalid offer or a usage limit
+        ...
+```
+
+Which credentials pay for realtime is decided by `codex app-server`, not by codexed: with a
+ChatGPT login a WebRTC call runs on the ChatGPT plan; the websocket transport (the default
+when no `transport` is given) needs an API key login, or `OPENAI_API_KEY` in the
+environment. codexed passes its environment to the app-server unchanged; to hide a key
+from it, blank it: `CodexClient(env_vars={"OPENAI_API_KEY": "", "CODEX_API_KEY": ""})`
+(Codex ignores empty values).
+
 ### Remote app-server
 
 ```python
@@ -124,7 +153,10 @@ async with CodexClient(transport=transport) as client:
   calls and MCP elicitation.
 - Sub-APIs for account and rate limits (`client.account`), file system (`client.fs`), skills,
   plugins and marketplace, config read/write, models, apps and experimental features.
-- Realtime sessions (`session.realtime(...)`).
+- Realtime sessions (`session.realtime(...)`): websocket, WebRTC (SDP answer as
+  `rt.sdp_answer`) and existing-call transports, all `thread/realtime/start` options,
+  text / speech / audio input, timeline listing (`session.realtime_list`) and
+  `client.realtime_list_voices()`.
 - Protocol models generated from the Codex app-server JSON schema, JSON-RPC errors mapped to
   exceptions (`CodexRequestError`, `ServerBusyError`, ..., `is_retryable_error`).
 

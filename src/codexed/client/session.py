@@ -3,12 +3,12 @@
 import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence  # noqa: TC003
 import logging
-from typing import TYPE_CHECKING, Any, assert_never
+from typing import TYPE_CHECKING, Any, Unpack, assert_never
 
 from mcp.types import CallToolResult
 from pydantic import BaseModel, TypeAdapter
 
-from codexed.client.realtime import RealtimeSession
+from codexed.client.realtime import DEFAULT_START_TIMEOUT, RealtimeSession
 from codexed.exceptions import CodexRequestError, TransportClosedError, TurnFailedError
 from codexed.helpers import kebab_to_camel
 from codexed.models import (
@@ -31,6 +31,8 @@ from codexed.models import (
     ThreadMemoryModeSetParams,
     ThreadReadParams,
     ThreadReadResponse,
+    ThreadRealtimeListParams,
+    ThreadRealtimeListResponse,
     ThreadRevertParams,
     ThreadRevertResponse,
     ThreadSetNameParams,
@@ -64,6 +66,7 @@ if TYPE_CHECKING:
     from openai.types.responses import ResponseItem
 
     from codexed.client import CodexClient
+    from codexed.client.realtime import RealtimeStartOptions
     from codexed.models import (
         ApprovalsReviewer,
         AskForApproval,
@@ -72,6 +75,7 @@ if TYPE_CHECKING:
         McpServerConfig,
         Personality,
         RealtimeOutputModality,
+        RealtimeVoice,
         ReasoningEffort,
         ReasoningSummary,
         ReviewDelivery,
@@ -79,6 +83,8 @@ if TYPE_CHECKING:
         SandboxMode,
         SortDirection,
         ThreadMemoryMode,
+        ThreadRealtimeOrder,
+        ThreadRealtimeStartTransport,
         ThreadResponse,
         ThreadTokenUsage,
         ToolConfig,
@@ -402,6 +408,10 @@ class Session:
         prompt: str | None = None,
         *,
         realtime_session_id: str | None = None,
+        transport: ThreadRealtimeStartTransport | None = None,
+        voice: RealtimeVoice | None = None,
+        start_timeout: float | None = DEFAULT_START_TIMEOUT,
+        **options: Unpack[RealtimeStartOptions],
     ) -> RealtimeSession:
         """Open a realtime voice session on this thread.
 
@@ -409,12 +419,33 @@ class Session:
         on enter and ``thread/realtime/stop`` on exit.  Iterate over the
         returned object to receive realtime events.
 
+        Only the options you pass are sent; the app-server's configured
+        defaults apply to the rest (its default transport is a websocket).
+
+        Args:
+            output_modality: ``"audio"`` or ``"text"`` (text needs realtime ``v2``).
+            prompt: Instructions for the realtime model.
+            realtime_session_id: Resume / name a realtime session.
+            transport: ``WebrtcThreadRealtimeStartTransport(sdp=offer)`` for a WebRTC
+                peer (a browser or ``aiortc``), ``ExistingCallThreadRealtimeStartTransport``
+                for a call the client already created, or the websocket default.
+            voice: Voice to speak with (see :meth:`CodexClient.realtime_list_voices`).
+            start_timeout: Seconds to wait for the session (and SDP answer) to start;
+                ``None`` waits forever.
+            **options: Further ``thread/realtime/start`` settings, see
+                :class:`~codexed.client.realtime.RealtimeStartOptions`.
+
         Example::
 
-            async with session.realtime(prompt="You are helpful") as rt:
+            async with session.realtime("audio", prompt="You are helpful") as rt:
                 await rt.send_text("hello")
                 async for event in rt:
                     ...
+
+            # WebRTC: the peer sends audio to OpenAI directly, Codex only signals
+            transport = WebrtcThreadRealtimeStartTransport(sdp=offer)
+            async with session.realtime("audio", transport=transport, version="v3") as rt:
+                await peer.set_remote_description(rt.sdp_answer)
         """
         return RealtimeSession(
             self._client,
@@ -422,7 +453,55 @@ class Session:
             output_modality=output_modality,
             prompt=prompt,
             realtime_session_id=realtime_session_id,
+            transport=transport,
+            voice=voice,
+            start_timeout=start_timeout,
+            **options,
         )
+
+    async def realtime_list(
+        self,
+        *,
+        session_id: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        order: ThreadRealtimeOrder | None = None,
+        after_position: int | None = None,
+        from_observed_at_ms: int | None = None,
+        to_observed_at_ms: int | None = None,
+        event_id: str | None = None,
+        required_through_position: int | None = None,
+        snapshot_end: int | None = None,
+    ) -> ThreadRealtimeListResponse:
+        """List this thread's realtime timeline items (``thread/realtime/list``).
+
+        Args:
+            session_id: Only items of this realtime session.
+            cursor: Pagination cursor from a previous response's ``next_cursor``.
+            limit: Maximum number of items.
+            order: ``"observedAt"`` (default) or ``"position"``.
+            after_position: Only items after this committed position.
+            from_observed_at_ms: Inclusive observation-time lower bound.
+            to_observed_at_ms: Exclusive observation-time upper bound.
+            event_id: Wait until this exact event id is projected.
+            required_through_position: Wait until the projection includes this position.
+            snapshot_end: Exclusive committed position delimiting an immutable snapshot.
+        """
+        params = ThreadRealtimeListParams(
+            thread_id=self.thread_id,
+            session_id=session_id,
+            cursor=cursor,
+            limit=limit,
+            order=order,
+            after_position=after_position,
+            from_observed_at_ms=from_observed_at_ms,
+            to_observed_at_ms=to_observed_at_ms,
+            event_id=event_id,
+            required_through_position=required_through_position,
+            snapshot_end=snapshot_end,
+        )
+        result = await self._client.dispatch.send_request("thread/realtime/list", params)
+        return ThreadRealtimeListResponse.model_validate(result)
 
     async def list_turns(
         self,

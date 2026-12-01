@@ -85,6 +85,14 @@ class TurnFailedError(CodexError):
         self.turn_id = turn_id
 
 
+class RealtimeError(CodexError):
+    """Raised when a realtime session fails to start or the server reports an error."""
+
+    def __init__(self, message: str, *, thread_id: str) -> None:
+        super().__init__(message)
+        self.thread_id = thread_id
+
+
 # ============================================================================
 # Error classification helpers
 # ============================================================================

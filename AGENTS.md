@@ -39,7 +39,13 @@ Layers, bottom to top:
   `TurnCompletedEvent`, raises `TurnFailedError` on `ErrorMessage`, and records token usage in
   `session.usage`. `turn_stream_structured()` passes a pydantic model as output schema and parses
   `turn.final_response`. Also review, fork, revert, inject items, MCP tool calls, realtime.
-- `src/codexed/client/realtime.py`: `RealtimeSession` (audio/text realtime API).
+- `src/codexed/client/realtime.py`: `RealtimeSession` (audio/text realtime API) and
+  `RealtimeStartOptions` (the optional `thread/realtime/start` fields, passed as `**options`
+  by `Session.realtime`). `__aenter__` waits for `thread/realtime/started` and, with a WebRTC
+  transport, `thread/realtime/sdp` (`sdp_answer`); an error / close before that raises
+  `RealtimeError` and sends a stop. Other events seen while starting are yielded first.
+  Realtime auth (ChatGPT plan vs. API key) is up to the app-server and its environment:
+  codexed must not strip `OPENAI_API_KEY`; callers decide.
 
 Models (`src/codexed/models/`):
 

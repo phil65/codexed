@@ -1,23 +1,28 @@
 """Realtime voice session — async context manager for thread-scoped realtime."""
 
 import asyncio
+from collections import deque
 import logging
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, Self, TypedDict, Unpack
 
+from codexed.exceptions import RealtimeError
 from codexed.models import (
     ThreadRealtimeAppendAudioParams,
     ThreadRealtimeAppendAudioResponse,
+    ThreadRealtimeAppendSpeechParams,
+    ThreadRealtimeAppendSpeechResponse,
     ThreadRealtimeAppendTextParams,
     ThreadRealtimeAppendTextResponse,
     ThreadRealtimeAudioChunk,
     ThreadRealtimeClosedMessage,
-    ThreadRealtimeListVoicesParams,
-    ThreadRealtimeListVoicesResponse,
+    ThreadRealtimeErrorMessage,
+    ThreadRealtimeSdpMessage,
     ThreadRealtimeStartedMessage,
     ThreadRealtimeStartParams,
     ThreadRealtimeStartResponse,
     ThreadRealtimeStopParams,
     ThreadRealtimeStopResponse,
+    WebrtcThreadRealtimeStartTransport,
 )
 
 
@@ -28,17 +33,70 @@ if TYPE_CHECKING:
     from codexed.client import CodexClient
     from codexed.models import (
         CodexEvent,
+        CodexResponseHandoffMode,
+        ConversationTextRole,
+        RealtimeConversationVersion,
         RealtimeOutputModality,
         RealtimeVoice,
         RealtimeVoicesList,
+        ThreadRealtimeInitialItem,
         ThreadRealtimeStartTransport,
     )
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_START_TIMEOUT = 45.0
+"""Seconds ``__aenter__`` waits for ``thread/realtime/started`` (and the SDP answer)."""
+
+
+class RealtimeStartOptions(TypedDict, total=False):
+    """Optional ``thread/realtime/start`` settings (all EXPERIMENTAL in Codex).
+
+    Omitted keys are not sent, so the app-server's configured defaults apply.
+    """
+
+    version: RealtimeConversationVersion
+    """Realtime protocol version for this session (``v3`` for WebRTC voice)."""
+    model: str
+    """Realtime model override for this session."""
+    voice_session_id: str
+    """Client-generated product voice session id (distinct from the realtime session id)."""
+    include_startup_context: bool
+    """``False`` starts without Codex's startup context."""
+    initial_items: list[ThreadRealtimeInitialItem]
+    """Role-bearing text items for the initial history (v3 only)."""
+    realtime_start_instructions: str
+    """Developer instructions for the backing Codex model when the session starts."""
+    realtime_end_instructions: str
+    """Developer instructions for the backing Codex model when the session ends."""
+    client_managed_handoffs: bool
+    """Leave Codex response handoffs to the client instead of forwarding them."""
+    delegation_ack_filler: bool
+    """Whether a v3 delegation produces an acknowledgement filler."""
+    backend_reasoning_status: bool
+    """Relay public reasoning summaries as quiet context for v3 delegations."""
+    codex_responses_as_items: bool
+    """Send automatic Codex responses as conversation items instead of handoff appends."""
+    codex_response_item_prefix: str
+    """Prefix for automatic Codex response items (with ``codex_responses_as_items``)."""
+    codex_response_handoff_mode: CodexResponseHandoffMode
+    """How automatic Codex responses are routed in v3 sessions."""
+    codex_response_handoff_channel_prefixes: dict[str, Any]
+    """Channel prefix overrides by ``analysis``, ``commentary`` or ``final``."""
+    flush_transcript_tail_on_session_end: bool
+    """Route a transcript tail left at session end through Codex."""
+
 
 class RealtimeSession:
-    """Async context manager for a thread-scoped realtime voice session."""
+    """Async context manager for a thread-scoped realtime voice session.
+
+    Entering sends ``thread/realtime/start`` and waits for
+    ``thread/realtime/started``; with a WebRTC transport it also waits for the
+    SDP answer (``thread/realtime/sdp``), available as :attr:`sdp_answer`.
+    A ``thread/realtime/error`` (or the session closing) before that raises
+    :class:`~codexed.RealtimeError`. Events that arrive while starting are kept
+    and yielded first when iterating. Exiting sends ``thread/realtime/stop``.
+    """
 
     def __init__(
         self,
@@ -50,17 +108,28 @@ class RealtimeSession:
         realtime_session_id: str | None = None,
         transport: ThreadRealtimeStartTransport | None = None,
         voice: RealtimeVoice | None = None,
+        start_timeout: float | None = DEFAULT_START_TIMEOUT,
+        **options: Unpack[RealtimeStartOptions],
     ) -> None:
         self._client = client
         self._thread_id = thread_id
-        self._prompt = prompt
         self._session_id = realtime_session_id
         self._queue: asyncio.Queue[CodexEvent | None] = asyncio.Queue()
+        self._pending: deque[CodexEvent] = deque()
         self._closed = False
         self._queue_key = f"realtime:{thread_id}"
-        self._output_modality: RealtimeOutputModality = output_modality
-        self._transport = transport
-        self._voice = voice
+        self._start_timeout = start_timeout
+        self._params = ThreadRealtimeStartParams(
+            thread_id=thread_id,
+            output_modality=output_modality,
+            prompt=prompt,
+            realtime_session_id=realtime_session_id,
+            transport=transport,
+            voice=voice,
+            **options,
+        )
+        self._version: RealtimeConversationVersion | None = None
+        self._sdp_answer: str | None = None
 
     @property
     def thread_id(self) -> str:
@@ -70,25 +139,71 @@ class RealtimeSession:
     def realtime_session_id(self) -> str | None:
         return self._session_id
 
+    @property
+    def version(self) -> RealtimeConversationVersion | None:
+        """Protocol version the server started (from ``thread/realtime/started``)."""
+        return self._version
+
+    @property
+    def sdp_answer(self) -> str | None:
+        """Remote SDP answer of a WebRTC session (``None`` for other transports).
+
+        Pass it to the WebRTC peer that made the offer (``setRemoteDescription``);
+        audio then flows between that peer and OpenAI directly.
+        """
+        return self._sdp_answer
+
+    @property
+    def start_params(self) -> ThreadRealtimeStartParams:
+        """The ``thread/realtime/start`` parameters this session sends."""
+        return self._params
+
     async def __aenter__(self) -> Self:
-        # Register our queue for realtime events
         self._client._realtime_queues[self._queue_key] = self._queue
-
-        # Send start request
-        params = ThreadRealtimeStartParams(
-            thread_id=self._thread_id,
-            prompt=self._prompt,
-            realtime_session_id=self._session_id,
-            output_modality=self._output_modality,
-        )
-        result = await self._client.dispatch.send_request("thread/realtime/start", params)
-        ThreadRealtimeStartResponse.model_validate(result)
-
-        # Wait for the started notification
-        event = await self._queue.get()
-        if isinstance(event, ThreadRealtimeStartedMessage):
-            self._session_id = event.params.realtime_session_id
+        try:
+            result = await self._client.dispatch.send_request("thread/realtime/start", self._params)
+            ThreadRealtimeStartResponse.model_validate(result)
+            try:
+                async with asyncio.timeout(self._start_timeout):
+                    await self._wait_started()
+            except Exception:
+                await self._stop_quietly()  # don't leave a half-started session on the thread
+                raise
+        except BaseException:
+            self._client._realtime_queues.pop(self._queue_key, None)
+            raise
         return self
+
+    async def _stop_quietly(self) -> None:
+        params = ThreadRealtimeStopParams(thread_id=self._thread_id)
+        try:
+            await self._client.dispatch.send_request("thread/realtime/stop", params)
+        except Exception:
+            logger.debug("Error stopping a realtime session that failed to start", exc_info=True)
+
+    async def _wait_started(self) -> None:
+        wants_sdp = isinstance(self._params.transport, WebrtcThreadRealtimeStartTransport)
+        started = False
+        while not started or (wants_sdp and self._sdp_answer is None):
+            event = await self._queue.get()
+            match event:
+                case ThreadRealtimeStartedMessage(params=params):
+                    started = True
+                    self._session_id = params.realtime_session_id or self._session_id
+                    self._version = params.version
+                case ThreadRealtimeSdpMessage(params=params):
+                    self._sdp_answer = params.sdp
+                case ThreadRealtimeErrorMessage(params=params):
+                    raise RealtimeError(params.message, thread_id=self._thread_id)
+                case ThreadRealtimeClosedMessage(params=params):
+                    reason = params.reason or "no reason given"
+                    msg = f"realtime session closed while starting: {reason}"
+                    raise RealtimeError(msg, thread_id=self._thread_id)
+                case None:
+                    msg = "transport closed while starting the realtime session"
+                    raise RealtimeError(msg, thread_id=self._thread_id)
+                case _:
+                    self._pending.append(event)
 
     async def __aexit__(
         self,
@@ -117,7 +232,7 @@ class RealtimeSession:
     async def __anext__(self) -> CodexEvent:
         if self._closed:
             raise StopAsyncIteration
-        event = await self._queue.get()
+        event = self._pending.popleft() if self._pending else await self._queue.get()
         if event is None or isinstance(event, ThreadRealtimeClosedMessage):
             self._closed = True
             if isinstance(event, ThreadRealtimeClosedMessage):
@@ -125,18 +240,28 @@ class RealtimeSession:
             raise StopAsyncIteration
         return event
 
-    async def send_text(self, text: str) -> None:
-        """Send text input to the realtime session."""
+    async def send_text(self, text: str, *, role: ConversationTextRole | None = None) -> None:
+        """Send text input to the realtime session.
+
+        Args:
+            text: The text to append.
+            role: Conversation role of the text (the server defaults to ``user``).
+        """
         params = ThreadRealtimeAppendTextParams(thread_id=self._thread_id, text=text)
+        if role is not None:
+            params.role = role
         result = await self._client.dispatch.send_request("thread/realtime/appendText", params)
         ThreadRealtimeAppendTextResponse.model_validate(result)
 
+    async def send_speech(self, text: str) -> None:
+        """Append text for the realtime model to speak (``thread/realtime/appendSpeech``)."""
+        params = ThreadRealtimeAppendSpeechParams(thread_id=self._thread_id, text=text)
+        result = await self._client.dispatch.send_request("thread/realtime/appendSpeech", params)
+        ThreadRealtimeAppendSpeechResponse.model_validate(result)
+
     async def list_voices(self) -> RealtimeVoicesList:
-        """List available voices for the realtime session."""
-        params = ThreadRealtimeListVoicesParams()
-        result = await self._client.dispatch.send_request("thread/realtime/listVoices", params)
-        data = ThreadRealtimeListVoicesResponse.model_validate(result)
-        return data.voices
+        """List available voices (same as :meth:`CodexClient.realtime_list_voices`)."""
+        return await self._client.realtime_list_voices()
 
     async def send_audio(
         self,

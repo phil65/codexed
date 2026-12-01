@@ -44,11 +44,14 @@ from codexed.models import (
     MemoryResetResponse,
     ModelListParams,
     ModelListResponse,
+    RealtimeVoicesList,
     ThreadForkParams,
     ThreadListParams,
     ThreadListResponse,
     ThreadLoadedListParams,
     ThreadLoadedListResponse,
+    ThreadRealtimeListVoicesParams,
+    ThreadRealtimeListVoicesResponse,
     ThreadResponse,
     ThreadResumeParams,
     ThreadStartParams,
@@ -566,6 +569,16 @@ class CodexClient:
         params = ModelListParams(include_hidden=include_hidden, cursor=cursor, limit=limit)
         result = await self.dispatch.send_request("model/list", params)
         return ModelListResponse.model_validate(result)
+
+    async def realtime_list_voices(self) -> RealtimeVoicesList:
+        """List the voices thread realtime supports, per protocol version.
+
+        Returns:
+            RealtimeVoicesList with the ``v1`` / ``v2`` / ``v3`` voices and defaults
+        """
+        params = ThreadRealtimeListVoicesParams()
+        result = await self.dispatch.send_request("thread/realtime/listVoices", params)
+        return ThreadRealtimeListVoicesResponse.model_validate(result).voices
 
     async def collaboration_mode_list(self) -> list[CollaborationModeMask]:
         """List available collaboration mode presets (experimental).

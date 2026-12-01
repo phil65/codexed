@@ -1,0 +1,176 @@
+"""Realtime sessions: start parameters, WebRTC SDP answer, start failures and requests."""
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from codexed import CodexClient, RealtimeError, Session
+from codexed.models import (
+    ThreadRealtimeInitialItem,
+    ThreadRealtimeTranscriptDeltaMessage,
+    ThreadResponse,
+    WebrtcThreadRealtimeStartTransport,
+)
+
+
+THREAD_ID = "thread-1"
+VOICES = {"defaultV1": "cove", "defaultV2": "cove", "v1": ["cove"], "v2": ["cove"], "v3": ["cove"]}
+STARTED = (
+    "thread/realtime/started",
+    {"threadId": THREAD_ID, "realtimeSessionId": "rt-1", "version": "v3"},
+)
+SDP = ("thread/realtime/sdp", {"threadId": THREAD_ID, "sdp": "v=0 answer"})
+CLOSED = ("thread/realtime/closed", {"threadId": THREAD_ID, "reason": "stopped"})
+DELTA = ("thread/realtime/transcript/delta", {"threadId": THREAD_ID, "delta": "hi", "role": "user"})
+LIST_RESULT = {
+    "coverage": "ready",
+    "data": [],
+    "projectedThroughItemIndex": 0,
+    "snapshotEnd": 0,
+}
+
+type Notification = tuple[str, dict[str, Any]]
+
+
+class FakeServer:
+    """Records requests and answers them, emitting scripted notifications."""
+
+    def __init__(
+        self, on_start: list[Notification], on_stop: list[Notification] | None = None
+    ) -> None:
+        self.client = CodexClient()
+        self.requests: list[tuple[str, dict[str, Any]]] = []
+        self.scripts = {
+            "thread/realtime/start": on_start,
+            "thread/realtime/stop": on_stop or [CLOSED],
+        }
+        self.client.dispatch.send_request = self.send_request  # type: ignore[method-assign]
+        self._tasks: list[asyncio.Task[None]] = []
+        response = ThreadResponse.model_construct(thread=type("T", (), {"id": THREAD_ID})())
+        self.session = Session(self.client, response)
+
+    async def send_request(self, method: str, params: Any) -> dict[str, Any]:
+        self.requests.append((method, params.model_dump(by_alias=True, exclude_none=True)))
+        if notifications := self.scripts.get(method):
+
+            async def emit() -> None:
+                for name, payload in notifications:
+                    await self.client._handle_notification(name, payload)
+
+            self._tasks.append(asyncio.get_running_loop().create_task(emit()))
+        match method:
+            case "thread/realtime/listVoices":
+                return {"voices": VOICES}
+            case "thread/realtime/list":
+                return LIST_RESULT
+        return {}
+
+    def methods(self) -> list[str]:
+        return [method for method, _ in self.requests]
+
+
+async def test_default_start_sends_only_the_given_fields() -> None:
+    server = FakeServer([STARTED])
+    async with server.session.realtime("audio", prompt="be brief") as rt:
+        assert rt.realtime_session_id == "rt-1"
+        assert rt.version == "v3"
+        assert rt.sdp_answer is None
+    method, params = server.requests[0]
+    assert method == "thread/realtime/start"
+    assert params == {"threadId": THREAD_ID, "outputModality": "audio", "prompt": "be brief"}
+    assert server.methods()[-1] == "thread/realtime/stop"
+    assert not server.client._realtime_queues
+
+
+@pytest.mark.parametrize("order", [[STARTED, DELTA, SDP], [SDP, DELTA, STARTED]])
+async def test_webrtc_start_waits_for_the_sdp_answer(order: list[Notification]) -> None:
+    server = FakeServer(order)
+    transport = WebrtcThreadRealtimeStartTransport(sdp="v=0 offer")
+    session = server.session.realtime(
+        "audio",
+        transport=transport,
+        voice="cove",
+        version="v3",
+        client_managed_handoffs=True,
+        delegation_ack_filler=True,
+        initial_items=[ThreadRealtimeInitialItem(role="developer", text="context")],
+        realtime_start_instructions="start",
+    )
+    async with session as rt:
+        assert rt.sdp_answer == "v=0 answer"
+        assert rt.realtime_session_id == "rt-1"
+        # The transcript delta that arrived while starting is yielded first.
+        event = await anext(rt)
+        assert isinstance(event, ThreadRealtimeTranscriptDeltaMessage)
+        assert event.params.delta == "hi"
+    params = server.requests[0][1]
+    assert params["transport"] == {"type": "webrtc", "sdp": "v=0 offer"}
+    assert params["voice"] == "cove"
+    assert params["version"] == "v3"
+    assert params["clientManagedHandoffs"] is True
+    assert params["delegationAckFiller"] is True
+    assert params["initialItems"] == [{"role": "developer", "text": "context"}]
+    assert params["realtimeStartInstructions"] == "start"
+
+
+async def test_error_while_starting_raises_and_stops() -> None:
+    error = ("thread/realtime/error", {"threadId": THREAD_ID, "message": "usage limit reached"})
+    server = FakeServer([error])
+    with pytest.raises(RealtimeError, match="usage limit reached") as info:
+        async with server.session.realtime("audio"):
+            pytest.fail("the session must not start")
+    assert info.value.thread_id == THREAD_ID
+    assert server.methods() == ["thread/realtime/start", "thread/realtime/stop"]
+    assert not server.client._realtime_queues
+
+
+async def test_close_while_starting_raises() -> None:
+    server = FakeServer([CLOSED])
+    with pytest.raises(RealtimeError, match="closed while starting: stopped"):
+        async with server.session.realtime("audio"):
+            pass
+
+
+async def test_start_timeout_stops_the_session() -> None:
+    server = FakeServer([STARTED])  # started, but the SDP answer never comes
+    transport = WebrtcThreadRealtimeStartTransport(sdp="v=0 offer")
+    with pytest.raises(TimeoutError):
+        async with server.session.realtime("audio", transport=transport, start_timeout=0.05):
+            pass
+    assert server.methods() == ["thread/realtime/start", "thread/realtime/stop"]
+    assert not server.client._realtime_queues
+
+
+async def test_transport_close_while_starting_raises() -> None:
+    server = FakeServer([])
+    session = server.session.realtime("audio")
+    task = asyncio.create_task(session.__aenter__())
+    await asyncio.sleep(0)
+    server.client._handle_close(RuntimeError("gone"))
+    with pytest.raises(RealtimeError, match="transport closed"):
+        await task
+
+
+async def test_append_requests_and_listing() -> None:
+    server = FakeServer([STARTED])
+    async with server.session.realtime("audio") as rt:
+        await rt.send_text("note", role="developer")
+        await rt.send_speech("say this")
+        voices = await rt.list_voices()
+    assert voices.default_v1 == "cove"
+    listing = await server.session.realtime_list(limit=10, order="position")
+    assert listing.snapshot_end == 0
+    requests = dict(server.requests)
+    assert requests["thread/realtime/appendText"] == {
+        "threadId": THREAD_ID,
+        "text": "note",
+        "role": "developer",
+    }
+    assert requests["thread/realtime/appendSpeech"] == {"threadId": THREAD_ID, "text": "say this"}
+    assert requests["thread/realtime/list"] == {
+        "threadId": THREAD_ID,
+        "limit": 10,
+        "order": "position",
+    }
+    assert (await server.client.realtime_list_voices()).v3 == ["cove"]
