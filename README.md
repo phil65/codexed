@@ -126,7 +126,8 @@ async with CodexClient() as client:
 Which credentials pay for realtime is decided by `codex app-server`, not by codexed: with a
 ChatGPT login a WebRTC call runs on the ChatGPT plan; the websocket transport (the default
 when no `transport` is given) needs an API key login, or `OPENAI_API_KEY` in the
-environment. codexed passes its environment to the app-server unchanged; to hide a key
+environment. WebRTC calls need realtime `v3`, which a plain API account may not have access
+to (`quicksilver_v2_access_denied`); the websocket transport works with `v2` there. codexed passes its environment to the app-server unchanged; to hide a key
 from it, blank it: `CodexClient(env_vars={"OPENAI_API_KEY": "", "CODEX_API_KEY": ""})`
 (Codex ignores empty values).
 
