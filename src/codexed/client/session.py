@@ -735,12 +735,7 @@ class Session:
         data = McpResourceReadResponse.model_validate(result)
         ta = TypeAdapter[ResourceContents](ResourceContents)
 
-        def convert(old: BaseModel) -> ResourceContents:
-            dct = old.model_dump()
-            dct["_meta"] = dct.pop("field_meta")
-            return ta.validate_python(dct)
-
-        return [convert(i) for i in data.contents]
+        return [ta.validate_python(i.model_dump(by_alias=True)) for i in data.contents]
 
     async def tool_call(
         self,

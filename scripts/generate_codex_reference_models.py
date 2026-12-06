@@ -196,6 +196,56 @@ def find_snake_case_models(schema_path: Path) -> list[tuple[str | None, frozense
     return found
 
 
+def find_underscore_properties(schema_path: Path) -> set[str]:
+    """Property names with a leading underscore (``_meta``, ``_default``)."""
+    schema = json.loads(schema_path.read_text())
+    names: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            props = node.get("properties")
+            if isinstance(props, dict):
+                names.update(key for key in props if key.startswith("_"))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(schema)
+    return names
+
+
+def apply_underscore_aliases(content: str, underscore_properties: set[str]) -> str:
+    """Alias ``field_meta`` (datamodel-codegen's name for ``_meta``) back to ``_meta``.
+
+    With ``--no-alias`` the field would otherwise get the camelCase alias ``fieldMeta`` from
+    ``CodexBaseModel`` (or none from ``SnakeCaseModel``), both wrong on the wire.
+    """
+    for prop in sorted(underscore_properties):
+        field = f"field{prop}"
+        alias = f'alias="{prop}"'
+        content = re.sub(
+            rf"^(    {field}: [^=\n]+?) = None$",
+            rf"\1 = Field(None, {alias})",
+            content,
+            flags=re.MULTILINE,
+        )
+        content = re.sub(
+            rf"^(    {field}: [^=\n]+?)$", rf"\1 = Field({alias})", content, flags=re.MULTILINE
+        )
+        content = re.sub(
+            rf"^(    {field}: [^=\n]+? = Field\()(?!.*{alias})",
+            rf"\1{alias}, ",
+            content,
+            flags=re.MULTILINE,
+        )
+        unaliased = re.findall(rf"^    {field}:(?!.*{alias}).*$", content, re.MULTILINE)
+        if unaliased:
+            print(f"  Warning: {field} fields left without alias: {unaliased}")
+    return content
+
+
 def _class_fields(content: str) -> dict[str, frozenset[str]]:
     """Map each ``CodexBaseModel`` class in the generated code to its field names."""
     classes: dict[str, frozenset[str]] = {}
@@ -245,6 +295,7 @@ def apply_snake_case_bases(
 def post_process(
     primitive_aliases: dict[str, str],
     snake_case_models: list[tuple[str | None, frozenset[str]]],
+    underscore_properties: set[str],
     codex_version: str,
 ) -> None:
     """Fix known datamodel-codegen issues in the generated file."""
@@ -327,6 +378,7 @@ def post_process(
         )
 
     content = apply_snake_case_bases(content, snake_case_models)
+    content = apply_underscore_aliases(content, underscore_properties)
 
     if content != original:
         OUTPUT_FILE.write_text(content)
@@ -398,8 +450,9 @@ def main() -> None:
             generate_models(schema_path)
             primitive_aliases = find_primitive_aliases(schema_path)
             snake_case_models = find_snake_case_models(schema_path)
+            underscore_properties = find_underscore_properties(schema_path)
 
-        post_process(primitive_aliases, snake_case_models, codex_version)
+        post_process(primitive_aliases, snake_case_models, underscore_properties, codex_version)
         split_types()
         write_init()
         verify_output()

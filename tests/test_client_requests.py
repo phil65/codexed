@@ -138,3 +138,37 @@ def test_snake_case_protocol_objects_keep_their_wire_names() -> None:
         "threadId": "t",
         "attachToSource": True,
     }
+
+
+async def test_mcp_tool_call_sends_and_reads_meta() -> None:
+    response = {
+        "content": [{"type": "text", "text": "ok"}],
+        "isError": False,
+        "_meta": {"progress": 1},
+    }
+    client, sent = fake_client({"mcpServer/tool/call": response})
+    result = await fake_session(client).tool_call("srv", "echo", {"x": 1}, meta={"trace": "t1"})
+    assert sent == [
+        (
+            "mcpServer/tool/call",
+            {
+                "_meta": {"trace": "t1"},
+                "arguments": {"x": 1},
+                "server": "srv",
+                "threadId": "thread-1",
+                "tool": "echo",
+            },
+        )
+    ]
+    assert result.meta == {"progress": 1}
+    assert result.is_error is False
+
+
+async def test_mcp_resource_read_keeps_meta_and_mime_type() -> None:
+    contents = [{"uri": "file:///a", "mimeType": "text/plain", "text": "hi", "_meta": {"k": 1}}]
+    client, _ = fake_client({"mcpServer/resource/read": {"contents": contents}})
+    for read in (client.read_resource, fake_session(client).read_resource):
+        [item] = await read("srv", "file:///a")
+        assert item.meta == {"k": 1}
+        assert item.mime_type == "text/plain"
+        assert getattr(item, "text", None) == "hi"
