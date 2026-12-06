@@ -43,6 +43,7 @@ dependencies = [
   "mcp>=1.27.0",
   "pydantic",
   # Only add below (Copier)
+  "stdiorpc>=0.1.0",
 ]
 
 [project.urls]

@@ -6,7 +6,6 @@ Provides a Protocol-based transport interface and concrete implementations:
 """
 
 import asyncio
-from collections import deque
 import contextlib
 import logging
 import os
@@ -15,6 +14,7 @@ import sys
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import anyenv
+from stdiorpc import ChannelClosedError, Framing, StdioChannel
 
 from codexed.exceptions import CodexProcessError, TransportClosedError
 
@@ -34,18 +34,22 @@ STDERR_TAIL_LINES = 50
 """Last stderr lines kept for the error when the server exits."""
 
 
-def _parse_line(line: str) -> dict[str, Any] | None:
+def _preview(raw: str | bytes) -> str:
+    return raw.decode(errors="replace") if isinstance(raw, bytes) else raw
+
+
+def _parse_line(raw: str | bytes) -> dict[str, Any] | None:
     """Parse one JSON-RPC message; None for blank or invalid lines (logged and skipped)."""
-    line = line.strip()
-    if not line or line == "null":
+    stripped = raw.strip()
+    if not stripped or stripped in ("null", b"null"):
         return None
     try:
-        message = anyenv.load_json(line)
+        message = anyenv.load_json(stripped)
     except Exception:  # noqa: BLE001
-        logger.warning("Skipping non-JSON line from the app-server: %.200s", line)
+        logger.warning("Skipping non-JSON line from the app-server: %.200s", _preview(stripped))
         return None
     if not isinstance(message, dict):
-        logger.warning("Skipping non-object JSON from the app-server: %.200s", line)
+        logger.warning("Skipping non-object JSON from the app-server: %.200s", _preview(stripped))
         return None
     return message
 
@@ -90,13 +94,22 @@ class StdioTransport:
         self._profile = profile
         self._mcp_servers = dict(mcp_servers) if mcp_servers else {}
         self._env_vars = env_vars or {}
-        self._process: asyncio.subprocess.Process | None = None
-        self._writer_lock = asyncio.Lock()
-        self._stderr_task: asyncio.Task[None] | None = None
-        self._stderr_tail: deque[str] = deque(maxlen=STDERR_TAIL_LINES)
+        self._channel: StdioChannel | None = None
+
+    @staticmethod
+    def _log_stderr(line: str) -> None:
+        logger.debug("codex stderr: %s", line)
+
+    @staticmethod
+    def _log_skipped(reason: str, preview: bytes) -> None:
+        logger.warning(
+            "Skipping %s line from the app-server: %.200s",
+            reason,
+            preview.decode(errors="replace"),
+        )
 
     async def start(self) -> None:
-        if self._process is not None:
+        if self._channel is not None:
             return
 
         cmd = [self._command, "app-server"]
@@ -108,111 +121,82 @@ class StdioTransport:
 
         logger.info("Starting Codex app-server: %s", " ".join(cmd))
         try:
-            self._process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                limit=STDOUT_LINE_LIMIT,
-                env={**os.environ, **self._env_vars},
-                # Own process group: stop() also ends wrapper children and MCP servers.
-                start_new_session=sys.platform != "win32",
+            self._channel = StdioChannel.spawn(
+                cmd,
+                env=self._env_vars or None,
+                framing=Framing.NDJSON,
+                max_frame_bytes=STDOUT_LINE_LIMIT,
+                skip_non_json=True,
+                stderr_tail_lines=STDERR_TAIL_LINES,
+                on_stderr=self._log_stderr,
+                on_skipped=self._log_skipped,
+                kill_on_exit=True,
             )
         except FileNotFoundError as exc:
             raise CodexProcessError(f"Codex binary not found: {self._command}") from exc
         except Exception as exc:
             raise CodexProcessError(f"Failed to start Codex app-server: {exc}") from exc
-        self._stderr_tail.clear()
-        self._stderr_task = asyncio.create_task(self._drain_stderr(self._process))
 
-    async def _drain_stderr(self, process: asyncio.subprocess.Process) -> None:
-        """Read stderr continuously: an unread pipe fills up and blocks the server."""
-        assert process.stderr is not None
-        while True:
-            try:
-                line_bytes = await process.stderr.readline()
-            except ValueError:  # a line over the stream limit (dropped): read on
-                self._stderr_tail.append("[stderr line over the length limit dropped]")
-                continue
-            if not line_bytes:
-                break
-            line = line_bytes.decode(errors="replace").rstrip()
-            self._stderr_tail.append(line)
-            logger.debug("codex stderr: %s", line)
+    @property
+    def stderr_tail(self) -> list[str]:
+        """Last stderr lines captured from the app-server subprocess."""
+        return self._channel.stderr_tail if self._channel is not None else []
 
     async def close_reason(self) -> str:
         """Describe why the server's stdout closed: exit code and the last stderr lines."""
-        process = self._process
-        if process is None:
+        channel = self._channel
+        if channel is None:
             return "transport stopped"
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(process.wait(), timeout=2.0)
-        if self._stderr_task is not None:
-            with contextlib.suppress(TimeoutError, Exception):
-                await asyncio.wait_for(asyncio.shield(self._stderr_task), timeout=0.5)
-        code = process.returncode
+        if channel.returncode is None:
+            with contextlib.suppress(TimeoutError):
+                await channel.wait(timeout=2.0)
+        code = channel.returncode
         reason = "still running" if code is None else f"exit code {code}"
-        if self._stderr_tail:
-            reason += "; stderr:\n" + "\n".join(self._stderr_tail)
+        if tail := channel.stderr_tail:
+            reason += "; stderr:\n" + "\n".join(tail)
         return reason
 
-    def _signal_group(self, process: asyncio.subprocess.Process, sig: int) -> None:
-        if sys.platform == "win32":
-            if process.returncode is None:
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    if sig == signal.SIGTERM:
-                        process.terminate()
-                    else:
-                        process.kill()
-            return
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, sig)
-
     async def stop(self) -> None:
-        process = self._process
-        if process is None:
+        channel = self._channel
+        if channel is None:
             return
-        # Closing stdin is the graceful shutdown for a stdio server.
-        if process.stdin is not None and not process.stdin.is_closing():
-            process.stdin.close()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(process.wait(), timeout=2.0)
-        # Also when the server exited: its children (MCP servers, tools) may still run.
-        self._signal_group(process, signal.SIGTERM)
-        try:
-            await asyncio.wait_for(process.wait(), timeout=5.0)
-        except TimeoutError:
-            self._signal_group(process, getattr(signal, "SIGKILL", signal.SIGTERM))
-            await process.wait()
-        if self._stderr_task is not None:
-            self._stderr_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._stderr_task
-            self._stderr_task = None
-        self._process = None
+        pid = channel.pid
+        self._channel = None
+        await channel.close(
+            flush_timeout=2.0,
+            graceful_timeout=2.0,
+            terminate_timeout=5.0,
+        )
+        # Also when the server exited gracefully on stdin EOF: its children
+        # (MCP servers, tools) in the same process group may still be running.
+        if pid is not None and sys.platform != "win32":
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(pid, signal.SIGTERM)
 
     async def send(self, message: dict[str, Any]) -> None:
-        if self._process is None or self._process.stdin is None:
+        channel = self._channel
+        if channel is None:
             raise TransportClosedError("Not connected to Codex app-server")
-        async with self._writer_lock:
-            line = anyenv.dump_json(message) + "\n"
-            self._process.stdin.write(line.encode())
-            await self._process.stdin.drain()
+        try:
+            await channel.send(anyenv.dump_json(message))
+        except ChannelClosedError as exc:
+            raise TransportClosedError(str(exc)) from exc
 
     async def receive(self) -> dict[str, Any] | None:
-        if self._process is None or self._process.stdout is None:
+        channel = self._channel
+        if channel is None:
             return None
         while True:
-            line_bytes = await self._process.stdout.readline()
-            if not line_bytes:
+            frame = await channel.recv()
+            if frame is None:
                 return None
-            # A stray warning line or byte must not end the connection: skip it.
-            if (message := _parse_line(line_bytes.decode(errors="replace"))) is not None:
+            # A non-object JSON value (e.g. an array) must not end the connection: skip it.
+            if (message := _parse_line(frame)) is not None:
                 return message
 
     @property
     def is_connected(self) -> bool:
-        return self._process is not None
+        return self._channel is not None
 
 
 class WebSocketTransport:

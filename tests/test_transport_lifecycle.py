@@ -265,8 +265,8 @@ async def test_stderr_line_over_the_limit_does_not_stop_draining(fake_codex: str
         transport = client.dispatch._transport
         assert isinstance(transport, StdioTransport)
         for _ in range(100):
-            if "after" in transport._stderr_tail:
+            if "after" in transport.stderr_tail:
                 break
             await asyncio.sleep(0.05)
-        assert "after" in transport._stderr_tail
+        assert "after" in transport.stderr_tail
         assert await asyncio.wait_for(client.dispatch.send_request("ping"), 5)

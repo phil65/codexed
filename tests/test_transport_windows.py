@@ -1,29 +1,33 @@
-"""StdioTransport's Windows branch, with the platform faked."""
+"""StdioTransport's Windows stop branch against a real exited subprocess."""
 
-import signal
-
-import pytest
+import sys
+from typing import TYPE_CHECKING
 
 from codexed import transport as transport_module
 from codexed.transport import StdioTransport
 
 
-class ExitedProcess:
-    """Like asyncio's Process after exit: terminate() and kill() raise."""
+if TYPE_CHECKING:
+    from pathlib import Path
 
-    returncode = 0
-    pid = 12345
-
-    def terminate(self) -> None:
-        raise ProcessLookupError
-
-    def kill(self) -> None:
-        raise ProcessLookupError
+    import pytest
 
 
-@pytest.mark.parametrize("sig", [signal.SIGTERM, getattr(signal, "SIGKILL", signal.SIGTERM)])
-def test_signalling_an_exited_server_on_windows_is_a_no_op(
-    monkeypatch: pytest.MonkeyPatch, sig: int
+async def test_stopping_an_exited_server_on_windows_is_a_no_op(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(transport_module.sys, "platform", "win32")
-    StdioTransport("codex")._signal_group(ExitedProcess(), sig)  # type: ignore[arg-type]
+    """Stopping a transport after the server already exited succeeds when win32 skips killpg."""
+    (tmp_path / "app-server").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    transport = StdioTransport(sys.executable)
+    await transport.start()
+    try:
+        assert await transport.receive() is None
+        monkeypatch.setattr(transport_module.sys, "platform", "win32")
+        await transport.stop()
+        assert not transport.is_connected
+        # A second stop() must also be a safe no-op.
+        await transport.stop()
+    finally:
+        await transport.stop()
