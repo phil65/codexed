@@ -143,9 +143,14 @@ async with CodexClient(transport=transport) as client:
 
 ## Features
 
-- Full thread lifecycle: `thread_start`, `thread_resume`, `thread_fork`, `thread_list`, plus
-  per-thread `Session` operations (steer, interrupt, review, revert, compact, rename, archive,
-  inject items, MCP tool calls and resource reads).
+- Full thread lifecycle: `thread_start`, `thread_resume`, `thread_fork`, `thread_list`,
+  `thread_delete`, plus per-thread `Session` operations (steer, interrupt, review, revert,
+  compact, rename, archive, delete, inject items, MCP tool calls and resource reads).
+- Side chats (experimental upstream): `thread_fork(attach_to_source=True,
+  thread_source="tui_side_chat")`, `thread_list(attached_to_thread_id=...)` and
+  `thread_delete(..., saved_side_chat_ids=[...])`.
+- Guardian reviews (experimental upstream): `session.guardian_review(tool_call)` asks the
+  Guardian reviewer whether a tool call would be allowed, without executing it.
 - Streaming events as typed pydantic models, token usage tracking (`session.usage`), and
   listeners for events outside a turn (`client.add_event_listener`).
 - Structured output via pydantic models (`turn_stream_structured`).

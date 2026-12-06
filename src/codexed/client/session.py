@@ -59,6 +59,8 @@ from codexed.models.mcp_server import ResourceContents
 from codexed.models.v2_protocol import (
     GuardianWarningNotification,
     ThreadApproveGuardianDeniedActionParams,
+    ThreadGuardianReviewParams,
+    ThreadGuardianReviewResponse,
 )
 
 
@@ -72,6 +74,9 @@ if TYPE_CHECKING:
         AskForApproval,
         CodexEvent,
         CollaborationMode,
+        CustomToolCallResponseItem,
+        FunctionCallResponseItem,
+        GuardianRootEvidence,
         McpServerConfig,
         Personality,
         RealtimeOutputModality,
@@ -85,6 +90,7 @@ if TYPE_CHECKING:
         ThreadRealtimeOrder,
         ThreadRealtimeStartTransport,
         ThreadResponse,
+        ThreadSource,
         ThreadTokenUsage,
         ToolConfig,
         Turn,
@@ -385,6 +391,15 @@ class Session:
         await self._client.dispatch.send_request("thread/archive", params)
         self._client._active_threads.discard(self.thread_id)
 
+    async def delete(self, *, saved_side_chat_ids: list[str] | None = None) -> None:
+        """Permanently delete this thread; see `CodexClient.thread_delete`.
+
+        Args:
+            saved_side_chat_ids: Saved side chats of this thread to delete with it
+                (experimental upstream)
+        """
+        await self._client.thread_delete(self.thread_id, saved_side_chat_ids=saved_side_chat_ids)
+
     async def unarchive(self) -> ThreadUnarchiveResponse:
         """Unarchive this thread."""
         params = ThreadUnarchiveParams(thread_id=self.thread_id)
@@ -652,6 +667,8 @@ class Session:
         before_turn_id: str | None = None,
         exclude_turns: bool | None = None,
         permissions: str | None = None,
+        attach_to_source: bool | None = None,
+        thread_source: ThreadSource | None = None,
     ) -> Session:
         """Fork this thread into a new thread with copied history.
 
@@ -677,6 +694,11 @@ class Session:
                             without populating `thread.turns`. This is useful when
                             the client plans to call `thread/turns/list` immediately after forking.
             permissions: Named permissions profile ID (cannot be combined with sandbox)
+            attach_to_source: Persist the fork as an attached thread of this one (e.g. a
+                side chat), hidden from ordinary listings; see `CodexClient.thread_fork`.
+                Experimental upstream.
+            thread_source: Client-supplied source classification of the fork (the Codex TUI
+                uses `"tui_side_chat"` for its side chats)
 
         Returns:
             Session wrapping the new forked thread
@@ -702,6 +724,8 @@ class Session:
             before_turn_id=before_turn_id,
             exclude_turns=exclude_turns,
             permissions=permissions,
+            attach_to_source=attach_to_source,
+            thread_source=thread_source,
         )
 
     async def read_resource(self, server: str, uri: str) -> list[ResourceContents]:
@@ -769,6 +793,47 @@ class Session:
         """Send a thread-related guardian warning message to the app-server."""
         params = GuardianWarningNotification(message=message, thread_id=self.thread_id)
         await self._client.dispatch.send_request("warning", params)
+
+    async def guardian_review(
+        self,
+        tool_call: FunctionCallResponseItem | CustomToolCallResponseItem,
+        *,
+        root_evidence: GuardianRootEvidence | None = None,
+    ) -> ThreadGuardianReviewResponse:
+        """Ask the Guardian reviewer whether a tool call would be allowed (experimental upstream).
+
+        Assesses `tool_call` against this thread's history, policy, tool catalog and
+        environment without appending or executing it; the thread must be idle. The verdict
+        grants no permission to run the call. The connection stays subscribed to the thread
+        afterwards, and sequential reviews on the same loaded thread can reuse the reviewer's
+        history (it keeps a conversation separate from the actor's).
+
+        Typical use: review a recorded worker's action. Start a thread, inject the worker's
+        history with `inject_items`, then call this with the pending call. With
+        `features.guardianv3.enabled` (set at app-server startup) use a persisted thread
+        (`ephemeral=False`, paginated history); V3 waits for injected history to be processed
+        and rejects `root_evidence`. Without V3 (transcript reviewer), use an ephemeral thread
+        and pass the parent conversation as `root_evidence` on every review: changing or
+        omitting it invalidates the reviewer's history. Parent messages never enter the
+        worker history.
+
+        Args:
+            tool_call: A plaintext Responses API `function_call` or `custom_tool_call`
+            root_evidence: Bounded parent messages (in recorded order, role `user` or
+                `assistant`) plus flags telling whether user instructions / assistant
+                context were left out of them
+
+        Returns:
+            The assessment (`outcome` allow/deny, `rationale`, `risk_level`,
+            `user_authorization`), the reviewed `call_id` and `used_root_evidence`. Check
+            `used_root_evidence` and `call_id` before relying on a root-evidence review:
+            older servers ignore the evidence and review only the thread history.
+        """
+        params = ThreadGuardianReviewParams(
+            thread_id=self.thread_id, tool_call=tool_call, root_evidence=root_evidence
+        )
+        result = await self._client.dispatch.send_request("thread/guardianReview", params)
+        return ThreadGuardianReviewResponse.model_validate(result)
 
     async def approve_guardian_denied_action(self, event: Any) -> None:
         """Send a request to the server to approve a guardian denied action."""

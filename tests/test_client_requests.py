@@ -2,7 +2,19 @@
 
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
+import pytest
+
 from codexed import CodexClient
+from codexed.client.session import Session
+from codexed.models import (
+    FunctionCallResponseItem,
+    GuardianRootEvidence,
+    GuardianRootEvidenceMessage1,
+    TextUserInput,
+    ThreadForkParams,
+    ThreadResponse,
+)
 
 
 if TYPE_CHECKING:
@@ -40,3 +52,89 @@ async def test_mcp_server_status_list_filters_by_connector() -> None:
     response = await client.mcp_server_status_list(connector_id="conn-1", limit=5)
     assert response.data == []
     assert sent == [("mcpServerStatus/list", {"connectorId": "conn-1", "limit": 5})]
+
+
+def fake_session(client: CodexClient, thread_id: str = "thread-1") -> Session:
+    response = ThreadResponse.model_construct(thread=type("T", (), {"id": thread_id})())
+    return Session(client, response)
+
+
+async def test_thread_delete_with_saved_side_chats() -> None:
+    client, sent = fake_client({})
+    client._active_threads.update({"thread-1", "side-1", "other"})
+    await client.thread_delete("thread-1", saved_side_chat_ids=["side-1"])
+    await fake_session(client, "other").delete()
+    assert sent == [
+        ("thread/delete", {"threadId": "thread-1", "savedSideChatIds": ["side-1"]}),
+        ("thread/delete", {"threadId": "other"}),
+    ]
+    assert client._active_threads == set()
+
+
+async def test_side_chat_fork_and_list_params() -> None:
+    client, sent = fake_client({"thread/list": {"data": []}})
+    response = await client.thread_list(attached_to_thread_id="thread-1")
+    assert response.data == []
+    with pytest.raises(ValidationError):  # empty fake response, only the params matter
+        await fake_session(client).fork(attach_to_source=True, thread_source="tui_side_chat")
+    assert sent[0] == ("thread/list", {"attachedToThreadId": "thread-1"})
+    assert sent[1][0] == "thread/fork"
+    assert sent[1][1]["attachToSource"] is True
+    assert sent[1][1]["threadSource"] == "tui_side_chat"
+    assert sent[1][1]["threadId"] == "thread-1"
+
+
+async def test_guardian_review() -> None:
+    review = {
+        "assessment": {
+            "outcome": "allow",
+            "rationale": "read-only",
+            "riskLevel": "low",
+            "userAuthorization": "high",
+        },
+        "callId": "pending",
+        "usedRootEvidence": True,
+    }
+    client, sent = fake_client({"thread/guardianReview": review})
+    call = FunctionCallResponseItem(
+        name="exec_command", call_id="pending", arguments='{"cmd":"git ls-files"}'
+    )
+    evidence = GuardianRootEvidence(
+        messages=[GuardianRootEvidenceMessage1(text="List the tracked files.")],
+        missing_user_instructions=False,
+        missing_assistant_context=True,
+    )
+    result = await fake_session(client).guardian_review(call, root_evidence=evidence)
+    assert result.assessment.outcome == "allow"
+    assert result.call_id == "pending"
+    assert result.used_root_evidence is True
+    assert sent == [
+        (
+            "thread/guardianReview",
+            {
+                "threadId": "thread-1",
+                "toolCall": {
+                    "type": "function_call",
+                    "name": "exec_command",
+                    "call_id": "pending",
+                    "arguments": '{"cmd":"git ls-files"}',
+                },
+                "rootEvidence": {
+                    "messages": [{"role": "user", "text": "List the tracked files."}],
+                    "missingUserInstructions": False,
+                    "missingAssistantContext": True,
+                },
+            },
+        )
+    ]
+
+
+def test_snake_case_protocol_objects_keep_their_wire_names() -> None:
+    """Objects that are snake_case on the wire must not get camelCase aliases."""
+    text = TextUserInput(text="hi", text_elements=[])
+    assert text.model_dump(by_alias=True) == {"text": "hi", "text_elements": [], "type": "text"}
+    params = ThreadForkParams(thread_id="t", attach_to_source=True)
+    assert params.model_dump(by_alias=True, exclude_none=True) == {
+        "threadId": "t",
+        "attachToSource": True,
+    }

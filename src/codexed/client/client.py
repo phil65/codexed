@@ -45,6 +45,7 @@ from codexed.models import (
     ModelListParams,
     ModelListResponse,
     RealtimeVoicesList,
+    ThreadDeleteParams,
     ThreadForkParams,
     ThreadListParams,
     ThreadListResponse,
@@ -97,6 +98,7 @@ if TYPE_CHECKING:
         SandboxPolicy,
         SortDirection,
         ThreadSortKey,
+        ThreadSource,
         ThreadSourceKind,
         ThreadStartSource,
         ToolConfig,
@@ -416,6 +418,8 @@ class CodexClient:
         before_turn_id: str | None = None,
         exclude_turns: bool | None = None,
         permissions: str | None = None,
+        attach_to_source: bool | None = None,
+        thread_source: ThreadSource | None = None,
     ) -> Session:
         """Fork an existing thread into a new thread with copied history.
 
@@ -443,6 +447,14 @@ class CodexClient:
                            without populating `thread.turns`. This is useful when
                            the client plans to call `thread/turns/list` immediately after forking.
             permissions: Named permissions profile ID (cannot be combined with sandbox)
+            attach_to_source: Persist the fork as an attached thread of its source (e.g. a
+                side chat), hidden from ordinary `thread/list` results and listed with
+                `thread_list(attached_to_thread_id=...)`. The source cannot be deleted while
+                attached threads exist (unless they are passed as `saved_side_chat_ids` to
+                `thread_delete`). Requires a paginated source and local storage; incompatible
+                with `ephemeral`. Experimental upstream.
+            thread_source: Client-supplied source classification of the fork (the Codex TUI
+                uses `"tui_side_chat"` for its side chats)
 
         Returns:
             Session wrapping the new forked thread
@@ -474,6 +486,8 @@ class CodexClient:
             before_turn_id=before_turn_id,
             exclude_turns=exclude_turns,
             permissions=permissions,
+            attach_to_source=attach_to_source,
+            thread_source=thread_source,
         )
         result = await self.dispatch.send_request("thread/fork", params)
         response = ThreadResponse.model_validate(result)
@@ -493,6 +507,7 @@ class CodexClient:
         search_term: str | None = None,
         sort_direction: SortDirection | None = None,
         use_state_db_only: bool | None = None,
+        attached_to_thread_id: str | None = None,
     ) -> ThreadListResponse:
         """List stored threads with pagination.
 
@@ -507,6 +522,9 @@ class CodexClient:
             search_term: Substring filter for thread title
             sort_direction: Sort direction (asc or desc)
             use_state_db_only: If true, only return threads from the state DB
+            attached_to_thread_id: Return only the persistent threads attached to this
+                thread (e.g. its saved side chats, see `thread_fork(attach_to_source=True)`).
+                Attached threads are hidden from ordinary listings. Experimental upstream.
 
         Returns:
             ThreadListResponse with data (list of threads) and next_cursor
@@ -522,9 +540,35 @@ class CodexClient:
             search_term=search_term,
             sort_direction=sort_direction,
             use_state_db_only=use_state_db_only,
+            attached_to_thread_id=attached_to_thread_id,
         )
         result = await self.dispatch.send_request("thread/list", params)
         return ThreadListResponse.model_validate(result)
+
+    async def thread_delete(
+        self,
+        thread_id: str,
+        *,
+        saved_side_chat_ids: list[str] | None = None,
+    ) -> None:
+        """Permanently delete a stored thread (it does not need to be loaded).
+
+        The thread's spawned subagent threads are deleted with it; the server sends a
+        `thread/deleted` notification per deleted thread. Ephemeral threads, live internal
+        workers (e.g. a Guardian reviewer) and threads that still have attached threads are
+        rejected (JSON-RPC error -32600).
+
+        Args:
+            thread_id: ID of the thread to delete
+            saved_side_chat_ids: Saved side chats of this thread to delete in the same
+                operation: threads forked from it with `attach_to_source=True` and
+                `thread_source="tui_side_chat"`. Each one is verified by the server; anything
+                else attached to the thread must be removed first. Requires a local thread
+                store. Experimental upstream.
+        """
+        params = ThreadDeleteParams(thread_id=thread_id, saved_side_chat_ids=saved_side_chat_ids)
+        await self.dispatch.send_request("thread/delete", params)
+        self._active_threads.difference_update([thread_id, *(saved_side_chat_ids or [])])
 
     async def thread_loaded_list(
         self,
