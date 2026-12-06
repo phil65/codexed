@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import Any
 
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -167,7 +168,85 @@ def find_primitive_aliases(schema_path: Path) -> dict[str, str]:
     }
 
 
-def post_process(primitive_aliases: dict[str, str], codex_version: str) -> None:
+def find_snake_case_models(schema_path: Path) -> list[tuple[str | None, frozenset[str]]]:
+    """Schema objects whose properties are snake_case on the wire: (title, property names).
+
+    ``CodexBaseModel`` adds camelCase aliases to every field, which renames e.g. ``call_id``
+    of a Responses API item to ``callId`` when serializing. No schema object mixes snake_case
+    and camelCase properties, so these get the alias-free ``SnakeCaseModel`` base instead.
+    Untitled objects (inline ``oneOf`` variants) are matched by their property names.
+    """
+    schema = json.loads(schema_path.read_text())
+    definitions: dict[str, Any] = schema.get("definitions") or schema.get("$defs") or {}
+    found: list[tuple[str | None, frozenset[str]]] = []
+
+    def walk(node: Any, default_title: str | None) -> None:
+        if isinstance(node, dict):
+            props = node.get("properties")
+            if isinstance(props, dict) and any("_" in key.strip("_") for key in props):
+                found.append((node.get("title") or default_title, frozenset(props)))
+            for value in node.values():
+                walk(value, None)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value, None)
+
+    for name, definition in definitions.items():
+        walk(definition, name)
+    return found
+
+
+def _class_fields(content: str) -> dict[str, frozenset[str]]:
+    """Map each ``CodexBaseModel`` class in the generated code to its field names."""
+    classes: dict[str, frozenset[str]] = {}
+    pattern = r"^class (\w+)\(CodexBaseModel\):\n(.*?)(?=^\S)"
+    for match in re.finditer(pattern, content, re.MULTILINE | re.DOTALL):
+        fields = re.findall(r"^    (\w+):", match.group(2), re.MULTILINE)
+        classes[match.group(1)] = frozenset(fields)
+    return classes
+
+
+def apply_snake_case_bases(
+    content: str, snake_case_models: list[tuple[str | None, frozenset[str]]]
+) -> str:
+    """Give the generated classes of snake_case schema objects the ``SnakeCaseModel`` base."""
+    classes = _class_fields(content)
+    targets: set[str] = set()
+    unmatched: list[str] = []
+    for title, props in snake_case_models:
+        if title is not None:
+            # Variants merged with their parent's properties, clashes suffixed with digits.
+            candidates = [
+                name
+                for name, fields in classes.items()
+                if re.fullmatch(rf"{title}\d*", name) and props <= fields
+            ]
+        else:
+            candidates = [name for name, fields in classes.items() if fields == props]
+            candidates = candidates if len(candidates) == 1 else []
+        if candidates:
+            targets.update(candidates)
+        else:
+            unmatched.append(f"{title or '?'} {sorted(props)}")
+    if unmatched:
+        print("  Warning: snake_case schema objects without a unique class:")
+        for line in unmatched:
+            print(f"    {line}")
+    for name in targets:
+        content = content.replace(
+            f"class {name}(CodexBaseModel):", f"class {name}(SnakeCaseModel):"
+        )
+    return content.replace(
+        "from codexed.models.base import CodexBaseModel\n",
+        "from codexed.models.base import CodexBaseModel, SnakeCaseModel\n",
+    )
+
+
+def post_process(
+    primitive_aliases: dict[str, str],
+    snake_case_models: list[tuple[str | None, frozenset[str]]],
+    codex_version: str,
+) -> None:
     """Fix known datamodel-codegen issues in the generated file."""
     print("Post-processing generated models...")
     content = OUTPUT_FILE.read_text()
@@ -247,6 +326,8 @@ def post_process(primitive_aliases: dict[str, str], codex_version: str) -> None:
             content,
         )
 
+    content = apply_snake_case_bases(content, snake_case_models)
+
     if content != original:
         OUTPUT_FILE.write_text(content)
         print("  Applied post-processing fixes")
@@ -316,8 +397,9 @@ def main() -> None:
             schema_path = generate_schema(codex, Path(tmpdir))
             generate_models(schema_path)
             primitive_aliases = find_primitive_aliases(schema_path)
+            snake_case_models = find_snake_case_models(schema_path)
 
-        post_process(primitive_aliases, codex_version)
+        post_process(primitive_aliases, snake_case_models, codex_version)
         split_types()
         write_init()
         verify_output()

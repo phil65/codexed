@@ -60,6 +60,9 @@ Models (`src/codexed/models/`):
   `mcp_server.py`: `StdioMcpServer` / `HttpMcpServer` (+ `to_config_toml`).
 - `base.py`: `CodexBaseModel` (camelCase aliases, `populate_by_name`; `extra="forbid"` when
   pytest is imported, `"ignore"` otherwise).
+  `SnakeCaseModel` (no aliases) is the base the generator gives every schema object whose
+  wire fields are snake_case (Responses API items such as `call_id`, `TextUserInput`,
+  config tables); see `find_snake_case_models` in the generator script.
 
 ## Where to look
 

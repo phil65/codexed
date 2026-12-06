@@ -32,6 +32,17 @@ class CodexBaseModel(BaseModel):
     )
 
 
+class SnakeCaseModel(CodexBaseModel):
+    """Base for protocol objects whose JSON fields are snake_case (no camelCase aliases).
+
+    Responses API items (``call_id``, ``encrypted_content``), config tables and a few others
+    are sent by the app-server as-is; camelCase aliases would rename them on the wire.
+    The generator assigns this base to every schema object with snake_case properties.
+    """
+
+    model_config = ConfigDict(alias_generator=None)
+
+
 class JsonRpcRequest(CodexBaseModel):
     """JSON-RPC 2.0 request message."""
 
