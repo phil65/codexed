@@ -51,11 +51,15 @@ from codexed.models import (
     ThreadListResponse,
     ThreadLoadedListParams,
     ThreadLoadedListResponse,
+    ThreadReadParams,
+    ThreadReadResponse,
     ThreadRealtimeListVoicesParams,
     ThreadRealtimeListVoicesResponse,
     ThreadResponse,
     ThreadResumeParams,
     ThreadStartParams,
+    ThreadTurnsListParams,
+    ThreadTurnsListResponse,
     WarningNotification,
     codex_event_adapter,
 )
@@ -101,6 +105,7 @@ if TYPE_CHECKING:
         ThreadStartSource,
         ToolConfig,
         TurnEnvironmentParams,
+        TurnItemsView,
     )
     from codexed.models.v2_protocol import ThreadListCwdFilter
     from codexed.request_handlers import (
@@ -542,6 +547,50 @@ class CodexClient:
         )
         result = await self.dispatch.send_request("thread/list", params)
         return ThreadListResponse.model_validate(result)
+
+    async def thread_read(
+        self, thread_id: str, *, include_turns: bool = False
+    ) -> ThreadReadResponse:
+        """Read a stored thread without loading it (no resume, no subscription).
+
+        Args:
+            thread_id: ID of the thread
+            include_turns: Also return its turns and their items. Deprecated upstream for
+                paginated threads (``history_mode="paginated"``): read their turns with
+                `thread_turns_list` instead.
+        """
+        params = ThreadReadParams(thread_id=thread_id, include_turns=include_turns)
+        result = await self.dispatch.send_request("thread/read", params)
+        return ThreadReadResponse.model_validate(result)
+
+    async def thread_turns_list(
+        self,
+        thread_id: str,
+        *,
+        cursor: str | None = None,
+        limit: int | None = None,
+        items_view: TurnItemsView | None = None,
+        sort_direction: SortDirection | None = None,
+    ) -> ThreadTurnsListResponse:
+        """A page of a stored thread's turns, without loading the thread.
+
+        Args:
+            thread_id: ID of the thread
+            cursor: ``next_cursor`` of the previous page
+            limit: Turns per page
+            items_view: Item detail per turn: ``"full"`` (every item), ``"summary"`` (the
+                server's default) or ``"notLoaded"``
+            sort_direction: ``"asc"`` (oldest first) or ``"desc"`` (the server's default)
+        """
+        params = ThreadTurnsListParams(
+            thread_id=thread_id,
+            cursor=cursor,
+            limit=limit,
+            items_view=items_view,
+            sort_direction=sort_direction,
+        )
+        result = await self.dispatch.send_request("thread/turns/list", params)
+        return ThreadTurnsListResponse.model_validate(result)
 
     async def thread_delete(
         self,

@@ -14,6 +14,7 @@ from codexed.models import (
     TextUserInput,
     ThreadForkParams,
     ThreadResponse,
+    Turn,
 )
 
 
@@ -172,3 +173,66 @@ async def test_mcp_resource_read_keeps_meta_and_mime_type() -> None:
         assert item.meta == {"k": 1}
         assert item.mime_type == "text/plain"
         assert getattr(item, "text", None) == "hi"
+
+
+def _turns_page() -> dict[str, Any]:
+    user = {
+        "type": "userMessage",
+        "id": "u1",
+        "content": [{"type": "text", "text": "hi", "text_elements": []}],
+    }
+    agent = {"type": "agentMessage", "id": "a1", "text": "hello"}
+    turn = {"id": "turn-1", "status": "completed", "itemsView": "full", "items": [user, agent]}
+    return {"data": [turn], "nextCursor": "next"}
+
+
+async def test_thread_turns_list_reads_a_stored_thread_without_loading_it() -> None:
+    client, sent = fake_client({"thread/turns/list": _turns_page()})
+    page = await client.thread_turns_list(
+        "thread-1", limit=50, items_view="full", sort_direction="asc"
+    )
+    assert sent == [
+        (
+            "thread/turns/list",
+            {"threadId": "thread-1", "limit": 50, "itemsView": "full", "sortDirection": "asc"},
+        )
+    ]
+    assert page.next_cursor == "next"
+    # codexed's Turn, as everywhere else (not the generated protocol's)
+    [turn] = page.data
+    assert isinstance(turn, Turn)
+    assert [type(item).__name__ for item in turn.items] == [
+        "ThreadItemUserMessage",
+        "ThreadItemAgentMessage",
+    ]
+
+
+async def test_session_list_turns_passes_the_items_view() -> None:
+    client, sent = fake_client({"thread/turns/list": _turns_page()})
+    page = await fake_session(client).list_turns(limit=10, items_view="full")
+    assert sent == [
+        ("thread/turns/list", {"threadId": "thread-1", "limit": 10, "itemsView": "full"})
+    ]
+    assert isinstance(page.data[0], Turn)
+
+
+async def test_thread_read_needs_no_session() -> None:
+    thread = {
+        "id": "thread-1",
+        "sessionId": "s1",
+        "preview": "hi",
+        "ephemeral": False,
+        "modelProvider": "openai",
+        "createdAt": 1,
+        "updatedAt": 2,
+        "status": {"type": "notLoaded"},
+        "cwd": "/work",
+        "cliVersion": "0.174.0",
+        "source": "vscode",
+        "projectId": None,
+        "turns": [],
+    }
+    client, sent = fake_client({"thread/read": {"thread": thread}})
+    response = await client.thread_read("thread-1")
+    assert response.thread.id == "thread-1"
+    assert sent == [("thread/read", {"threadId": "thread-1", "includeTurns": False})]

@@ -23,7 +23,8 @@ Layers, bottom to top:
   fail with `TransportClosedError` (exit code, stderr tail) and `on_close` runs.
   Errors are mapped by `exceptions.map_jsonrpc_error`.
 - `src/codexed/client/client.py`: `CodexClient` (async context manager; sends `initialize` on enter).
-  Global methods (`thread_start/resume/fork/list`, `model_list`, `config_*`, `command_exec`,
+  Global methods (`thread_start/resume/fork/list`, `thread_read` / `thread_turns_list` (a stored
+  thread without loading it), `model_list`, `config_*`, `command_exec`,
   `mcp_server_*`, `apps_list`, ...). `_handle_notification` validates every notification with
   `codex_event_adapter` and puts it on the queue keyed `"{thread_id}:{turn_id}"` (or
   `"realtime:{thread_id}"`); events without a running turn go to `add_event_listener` callbacks.

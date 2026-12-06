@@ -29,7 +29,6 @@ from codexed.models import (
     ThreadCompactStartParams,
     ThreadInjectItemsParams,
     ThreadMemoryModeSetParams,
-    ThreadReadParams,
     ThreadReadResponse,
     ThreadRealtimeListParams,
     ThreadRealtimeListResponse,
@@ -39,7 +38,6 @@ from codexed.models import (
     ThreadShellCommandParams,
     ThreadTokenUsageUpdatedEvent,
     ThreadTokenUsageUpdatedNotification,
-    ThreadTurnsListParams,
     ThreadTurnsListResponse,
     ThreadUnarchiveParams,
     ThreadUnarchiveResponse,
@@ -95,6 +93,7 @@ if TYPE_CHECKING:
         ToolConfig,
         Turn,
         TurnEnvironmentParams,
+        TurnItemsView,
         UserInput,
     )
 
@@ -374,10 +373,8 @@ class Session:
     # -- Thread operations ---------------------------------------------------
 
     async def read(self, *, include_turns: bool = False) -> ThreadReadResponse:
-        """Read thread data."""
-        params = ThreadReadParams(thread_id=self.thread_id, include_turns=include_turns)
-        result = await self._client.dispatch.send_request("thread/read", params)
-        return ThreadReadResponse.model_validate(result)
+        """Read thread data (see `CodexClient.thread_read`)."""
+        return await self._client.thread_read(self.thread_id, include_turns=include_turns)
 
     async def unsubscribe(self) -> ThreadUnsubscribeResponse:
         """Stop listening to this thread's events."""
@@ -519,16 +516,21 @@ class Session:
         cursor: str | None = None,
         limit: int | None = None,
         sort_direction: SortDirection | None = None,
+        *,
+        items_view: TurnItemsView | None = None,
     ) -> ThreadTurnsListResponse:
-        """List all turns in this thread."""
-        params = ThreadTurnsListParams(
+        """A page of this thread's turns (see `CodexClient.thread_turns_list`).
+
+        ``items_view="full"`` returns every item of each turn; the server's default is a
+        summary.
+        """
+        return await self._client.thread_turns_list(
+            self.thread_id,
             cursor=cursor,
             limit=limit,
+            items_view=items_view,
             sort_direction=sort_direction,
-            thread_id=self.thread_id,
         )
-        result = await self._client.dispatch.send_request("thread/turns/list", params)
-        return ThreadTurnsListResponse.model_validate(result)
 
     async def revert(self, before_turn_id: str) -> ThreadRevertResponse:
         """Replace the thread's persisted history with the turns before `before_turn_id`.

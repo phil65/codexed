@@ -77,6 +77,13 @@ class McpServerElicitationResponse(CodexBaseModel):
         return cls(action=result.action, content=result.content, meta=result.meta)
 
 
+class ThreadTurnsListResponse(TurnsPage):
+    """Response for thread/turns/list: a page of turns.
+
+    Its turns are codexed's ``Turn`` (the generated protocol has a class of its own).
+    """
+
+
 class ThreadReadResponse(CodexBaseModel):
     """Response for thread/read request."""
 
