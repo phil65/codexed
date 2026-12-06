@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 from pydantic import TypeAdapter
 
 from codexed.models import (
+    AccountVoiceSettingsReadResponse,
+    AccountVoiceSettingsWriteParams,
     CancelLoginAccountParams,
     CancelLoginAccountResponse,
     GetAccountParams,
@@ -100,6 +102,26 @@ class CodexAccount:
         """Send an add credits nudge email."""
         params = SendAddCreditsNudgeEmailParams(credit_type=credit_type)
         await self._client.dispatch.send_request("account/sendAddCreditsNudgeEmail", params)
+
+    async def voice_settings_read(self) -> AccountVoiceSettingsReadResponse:
+        """Read the ChatGPT account's voice preference (experimental).
+
+        Realtime voice chat uses this voice; ``thread/realtime/start`` has no voice option.
+
+        Returns:
+            The selected voice ID and the available voices (ID and display name)
+        """
+        result = await self._client.dispatch.send_request("account/voiceSettings/read")
+        return AccountVoiceSettingsReadResponse.model_validate(result)
+
+    async def voice_settings_write(self, voice: str) -> None:
+        """Save the ChatGPT account's voice preference (experimental).
+
+        Args:
+            voice: A voice ID from :meth:`voice_settings_read`
+        """
+        params = AccountVoiceSettingsWriteParams(voice=voice)
+        await self._client.dispatch.send_request("account/voiceSettings/write", params)
 
 
 if __name__ == "__main__":

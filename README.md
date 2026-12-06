@@ -115,7 +115,7 @@ async with CodexClient() as client:
     session = await client.thread_start(cwd=".")
     transport = WebrtcThreadRealtimeStartTransport(sdp=offer)
     try:
-        async with session.realtime("audio", transport=transport, version="v3", voice="cove") as rt:
+        async with session.realtime("audio", transport=transport, version="v3") as rt:
             send_answer_to_peer(rt.sdp_answer)
             async for event in rt:  # transcripts, items, handoffs, closed
                 ...
@@ -157,7 +157,8 @@ async with CodexClient(transport=transport) as client:
 - Realtime sessions (`session.realtime(...)`): websocket, WebRTC (SDP answer as
   `rt.sdp_answer`) and existing-call transports, all `thread/realtime/start` options,
   text / speech / audio input, timeline listing (`session.realtime_list`) and
-  `client.realtime_list_voices()`.
+  `client.realtime_list_voices()`. The voice is a ChatGPT account preference
+  (`client.account.voice_settings_read()` / `voice_settings_write(voice)`), not a start option.
 - Protocol models generated from the Codex app-server JSON schema, JSON-RPC errors mapped to
   exceptions (`CodexRequestError`, `ServerBusyError`, ..., `is_retryable_error`).
 

@@ -90,7 +90,6 @@ async def test_webrtc_start_waits_for_the_sdp_answer(order: list[Notification]) 
     session = server.session.realtime(
         "audio",
         transport=transport,
-        voice="cove",
         version="v3",
         client_managed_handoffs=True,
         delegation_ack_filler=True,
@@ -106,7 +105,7 @@ async def test_webrtc_start_waits_for_the_sdp_answer(order: list[Notification]) 
         assert event.params.delta == "hi"
     params = server.requests[0][1]
     assert params["transport"] == {"type": "webrtc", "sdp": "v=0 offer"}
-    assert params["voice"] == "cove"
+    assert "voice" not in params
     assert params["version"] == "v3"
     assert params["clientManagedHandoffs"] is True
     assert params["delegationAckFiller"] is True

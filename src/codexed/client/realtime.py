@@ -37,7 +37,6 @@ if TYPE_CHECKING:
         ConversationTextRole,
         RealtimeConversationVersion,
         RealtimeOutputModality,
-        RealtimeVoice,
         RealtimeVoicesList,
         ThreadRealtimeInitialItem,
         ThreadRealtimeStartTransport,
@@ -107,7 +106,6 @@ class RealtimeSession:
         *,
         realtime_session_id: str | None = None,
         transport: ThreadRealtimeStartTransport | None = None,
-        voice: RealtimeVoice | None = None,
         start_timeout: float | None = DEFAULT_START_TIMEOUT,
         **options: Unpack[RealtimeStartOptions],
     ) -> None:
@@ -125,7 +123,6 @@ class RealtimeSession:
             prompt=prompt,
             realtime_session_id=realtime_session_id,
             transport=transport,
-            voice=voice,
             **options,
         )
         self._version: RealtimeConversationVersion | None = None

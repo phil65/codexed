@@ -75,7 +75,6 @@ if TYPE_CHECKING:
         McpServerConfig,
         Personality,
         RealtimeOutputModality,
-        RealtimeVoice,
         ReasoningEffort,
         ReasoningSummary,
         ReviewDelivery,
@@ -409,7 +408,6 @@ class Session:
         *,
         realtime_session_id: str | None = None,
         transport: ThreadRealtimeStartTransport | None = None,
-        voice: RealtimeVoice | None = None,
         start_timeout: float | None = DEFAULT_START_TIMEOUT,
         **options: Unpack[RealtimeStartOptions],
     ) -> RealtimeSession:
@@ -429,7 +427,6 @@ class Session:
             transport: ``WebrtcThreadRealtimeStartTransport(sdp=offer)`` for a WebRTC
                 peer (a browser or ``aiortc``), ``ExistingCallThreadRealtimeStartTransport``
                 for a call the client already created, or the websocket default.
-            voice: Voice to speak with (see :meth:`CodexClient.realtime_list_voices`).
             start_timeout: Seconds to wait for the session (and SDP answer) to start;
                 ``None`` waits forever.
             **options: Further ``thread/realtime/start`` settings, see
@@ -454,7 +451,6 @@ class Session:
             prompt=prompt,
             realtime_session_id=realtime_session_id,
             transport=transport,
-            voice=voice,
             start_timeout=start_timeout,
             **options,
         )

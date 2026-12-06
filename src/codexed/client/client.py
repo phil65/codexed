@@ -641,6 +641,7 @@ class CodexClient:
         self,
         *,
         detail: McpServerStatusDetail | None = None,
+        connector_id: str | None = None,
         cursor: str | None = None,
         limit: int | None = None,
     ) -> ListMcpServerStatusResponse:
@@ -648,13 +649,17 @@ class CodexClient:
 
         Args:
             detail: Level of detail to include in the response
+            connector_id: Only return tools whose ``_meta`` connector ID equals this
+                (servers without a matching tool are still listed)
             cursor: Pagination cursor from previous call
             limit: Maximum number of servers to return
 
         Returns:
             Response with server status entries and optional next_cursor
         """
-        params = ListMcpServerStatusParams(cursor=cursor, limit=limit, detail=detail)
+        params = ListMcpServerStatusParams(
+            cursor=cursor, limit=limit, detail=detail, connector_id=connector_id
+        )
         result = await self.dispatch.send_request("mcpServerStatus/list", params)
         return ListMcpServerStatusResponse.model_validate(result)
 
