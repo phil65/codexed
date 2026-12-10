@@ -44,3 +44,55 @@ async def test_async_listener_and_failing_listener() -> None:
     client.add_event_listener(collect)
     await client._handle_notification("account/rateLimits/updated", {"rateLimits": SNAPSHOT})
     assert len(received) == 1  # A failing listener does not stop the others
+
+
+async def test_sparse_updates_are_merged_into_the_snapshot() -> None:
+    """Upstream: a sparse rolling update; values it leaves out or sends as null are kept."""
+    client = CodexClient()
+    await client._handle_notification("account/rateLimits/updated", {"rateLimits": SNAPSHOT})
+    sparse = {"limitId": "codex", "planType": None, "primary": {"usedPercent": 50}}
+    await client._handle_notification("account/rateLimits/updated", {"rateLimits": sparse})
+    snapshot = client.account.rate_limits
+    assert snapshot is not None
+    assert snapshot.plan_type == "pro"  # null in the update: kept
+    assert snapshot.secondary is not None  # absent: kept
+    assert snapshot.secondary.used_percent == SNAPSHOT["secondary"]["usedPercent"]
+    assert snapshot.primary is not None  # merged within the window
+    assert (snapshot.primary.used_percent, snapshot.primary.window_duration_mins) == (50, 300)
+
+
+async def test_buckets_are_kept_per_limit_id() -> None:
+    client = CodexClient()
+    await client._handle_notification("account/rateLimits/updated", {"rateLimits": SNAPSHOT})
+    other = {"limitId": "codex_mini", "primary": {"usedPercent": 3, "windowDurationMins": 300}}
+    await client._handle_notification("account/rateLimits/updated", {"rateLimits": other})
+    buckets = client.account.rate_limits_by_limit_id
+    assert set(buckets) == {"codex", "codex_mini"}
+    # The single-bucket view stays on its bucket
+    snapshot = client.account.rate_limits
+    assert snapshot is not None
+    assert snapshot.limit_id == "codex"
+    assert snapshot.primary is not None
+    assert snapshot.primary.used_percent == SNAPSHOT["primary"]["usedPercent"]
+
+
+async def test_read_fills_the_buckets_and_updates_merge_into_them(monkeypatch: Any) -> None:
+    client = CodexClient()
+    mini = {"limitId": "codex_mini", "primary": {"usedPercent": 3, "windowDurationMins": 300}}
+    result = {
+        "rateLimits": SNAPSHOT,
+        "rateLimitsByLimitId": {"codex": SNAPSHOT, "codex_mini": mini},
+    }
+
+    async def send_request(method: str, params: Any = None) -> Any:
+        assert method == "account/rateLimits/read"
+        return result
+
+    monkeypatch.setattr(client.dispatch, "send_request", send_request)
+    await client.account.rate_limits_read()
+    assert set(client.account.rate_limits_by_limit_id) == {"codex", "codex_mini"}
+    sparse = {"limitId": "codex_mini", "primary": {"usedPercent": 9}}
+    await client._handle_notification("account/rateLimits/updated", {"rateLimits": sparse})
+    bucket = client.account.rate_limits_by_limit_id["codex_mini"]
+    assert bucket.primary is not None
+    assert (bucket.primary.used_percent, bucket.primary.window_duration_mins) == (9, 300)

@@ -1014,7 +1014,7 @@ class CodexClient:
         event_data = {"method": method, "params": params}
         event = codex_event_adapter.validate_python(event_data)
         if isinstance(event, AccountRateLimitsUpdatedMessage):
-            self.account.rate_limits = event.params.rate_limits
+            self.account.apply_rate_limits_update(event.params.rate_limits)
 
         thread_id = params.get("threadId")
 

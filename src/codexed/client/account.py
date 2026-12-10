@@ -1,9 +1,9 @@
 """Codex app-server client."""
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from codexed.models import (
     AccountVoiceSettingsReadResponse,
@@ -15,6 +15,7 @@ from codexed.models import (
     GetAccountResponse,
     LoginAccountParams,
     LoginAccountResponse,
+    RateLimitSnapshot,
     SendAddCreditsNudgeEmailParams,
 )
 
@@ -25,18 +26,61 @@ if TYPE_CHECKING:
         AddCreditsNudgeCreditType,
         AuthMode,
         CancelLoginAccountStatus,
-        RateLimitSnapshot,
     )
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_LIMIT_ID = "codex"
+"""The bucket of a snapshot without ``limit_id`` (older servers send none)."""
+
+
+def _merged[M: BaseModel](old: M | None, update: M) -> M:
+    """``old`` with the values ``update`` carries (absent and null values are kept)."""
+    if old is None:
+        return update
+    changed: dict[str, Any] = {}
+    for name in update.model_fields_set:
+        value = getattr(update, name)
+        if value is None:
+            continue
+        previous = getattr(old, name)
+        is_model = isinstance(value, BaseModel) and isinstance(previous, type(value))
+        changed[name] = _merged(previous, value) if is_model else value
+    return old.model_copy(update=changed)
+
+
+def merge_rate_limits(
+    old: RateLimitSnapshot | None, update: RateLimitSnapshot
+) -> RateLimitSnapshot:
+    """A bucket with the values a sparse ``account/rateLimits/updated`` carries.
+
+    Upstream: "Clients should merge available values into the most recent
+    ``account/rateLimits/read`` response", and a null value in a rolling update "does not
+    clear a previously observed value". Values the update leaves out or sends as null are
+    kept, also within a window.
+    """
+    return _merged(old, update)
 
 
 class CodexAccount:
     def __init__(self, client: CodexClient):
         self._client = client
         self.rate_limits: RateLimitSnapshot | None = None
-        """Latest rate limits: from :meth:`rate_limits_read` and from the
-        ``account/rateLimits/updated`` notifications the server sends during turns."""
+        """Latest rate limits of the single-bucket view: from :meth:`rate_limits_read`,
+        with the sparse ``account/rateLimits/updated`` notifications of its bucket merged
+        in (:func:`merge_rate_limits`)."""
+        self.rate_limits_by_limit_id: dict[str, RateLimitSnapshot] = {}
+        """Latest rate limits per bucket (``limit_id``, e.g. ``codex``): from
+        :meth:`rate_limits_read`, with each update merged into its bucket."""
+
+    def apply_rate_limits_update(self, update: RateLimitSnapshot) -> None:
+        """Merge a sparse ``account/rateLimits/updated`` into the held snapshots."""
+        key = update.limit_id or DEFAULT_LIMIT_ID
+        bucket = merge_rate_limits(self.rate_limits_by_limit_id.get(key), update)
+        self.rate_limits_by_limit_id[key] = bucket
+        single = self.rate_limits
+        if single is None or (single.limit_id or DEFAULT_LIMIT_ID) == key:
+            self.rate_limits = merge_rate_limits(single, update)
 
     async def read(self, *, refresh_token: bool = False) -> GetAccountResponse:
         """Read account information.
@@ -96,6 +140,13 @@ class CodexAccount:
         result = await self._client.dispatch.send_request("account/rateLimits/read")
         response = GetAccountRateLimitsResponse.model_validate(result)
         self.rate_limits = response.rate_limits
+        buckets = {
+            key: RateLimitSnapshot.model_validate(raw)
+            for key, raw in (response.rate_limits_by_limit_id or {}).items()
+        }
+        single = response.rate_limits
+        buckets.setdefault(single.limit_id or DEFAULT_LIMIT_ID, single)
+        self.rate_limits_by_limit_id = buckets
         return response
 
     async def send_add_credits_nudge_email(self, credit_type: AddCreditsNudgeCreditType) -> None:
