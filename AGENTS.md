@@ -26,7 +26,8 @@ Layers, bottom to top:
   Global methods (`thread_start/resume/fork/list`, `thread_read` / `thread_turns_list` /
   `thread_metadata_list` (a stored thread without loading it), `model_list`, `config_*`, `command_exec`,
   `mcp_server_*`, `apps_list`, ...). `_handle_notification` validates every notification with
-  `codex_event_adapter` and puts it on the queue keyed `"{thread_id}:{turn_id}"` (or
+  `codex_event_adapter` (one it rejects, e.g. from a newer codex-cli, is dropped and logged:
+  WARNING once per method, then DEBUG) and puts it on the queue keyed `"{thread_id}:{turn_id}"` (or
   `"realtime:{thread_id}"`); events without a running turn go to `add_event_listener` callbacks.
   While a `turn/start` / `review/start` is pending, unrouted turn events are buffered
   (`_begin_turn_start` / `_end_turn_start`): the response and the first events can arrive in

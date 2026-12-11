@@ -7,7 +7,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 from warnings import deprecated
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from codexed.client.account import CodexAccount
 from codexed.client.dispatch import Dispatch
@@ -198,6 +198,8 @@ class CodexClient:
         self._mcp_elicitation_enabled = on_mcp_elicitation is not None
         self._mcp_elicitation_for_approvals = mcp_elicitation_for_approvals
         self._server_request_handlers: dict[str, ServerRequestHandler] = {}
+        # Notification methods that already failed validation once (logged at WARNING once).
+        self._invalid_notification_methods: set[str] = set()
         self.account = CodexAccount(self)
         self.fs = CodexFS(self)
         self.plugins = CodexPlugin(self)
@@ -1054,7 +1056,11 @@ class CodexClient:
             return
 
         event_data = {"method": method, "params": params}
-        event = codex_event_adapter.validate_python(event_data)
+        try:
+            event = codex_event_adapter.validate_python(event_data)
+        except ValidationError as exc:
+            self._log_invalid_notification(method, exc)
+            return
         if isinstance(event, AccountRateLimitsUpdatedMessage):
             self.account.apply_rate_limits_update(event.params.rate_limits)
 
@@ -1081,6 +1087,32 @@ class CodexClient:
             self._turn_buffer.append((turn_key, event))
         else:
             await self._notify_listeners(event)
+
+    def _log_invalid_notification(self, method: str, exc: ValidationError) -> None:
+        """Log a notification the models reject: WARNING once per method, then DEBUG.
+
+        Typically a codex-cli newer than the generated models (a new notification or a
+        changed field). The notification is dropped; the client keeps working.
+        """
+        first = exc.errors(include_url=False)[0]
+        if first["type"] == "union_tag_invalid":
+            detail = "unknown notification method"
+        else:
+            loc = first["loc"][1:] if first["loc"][:1] == (method,) else first["loc"]
+            location = ".".join(str(part) for part in loc)
+            detail = f"{location}: {first['msg']}" if location else first["msg"]
+        if exc.error_count() > 1:
+            detail = f"{detail} (+{exc.error_count() - 1} more)"
+        if method in self._invalid_notification_methods:
+            logger.debug("Dropping invalid %s notification: %s", method, detail)
+            return
+        self._invalid_notification_methods.add(method)
+        logger.warning(
+            "Dropping %s notification that does not match the codexed models (newer "
+            "codex-cli?): %s. Further failures for this method are logged at DEBUG.",
+            method,
+            detail,
+        )
 
     def _begin_turn_start(self) -> None:
         """Buffer unrouted turn events until :meth:`_end_turn_start` (call before sending)."""

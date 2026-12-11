@@ -1,6 +1,7 @@
 """Session turn streaming reacts to completion, error and token-usage events."""
 
 import asyncio
+import logging
 from typing import Any
 
 from pydantic import BaseModel
@@ -108,3 +109,27 @@ async def test_sample_and_search_stream_notifications_reach_the_listeners() -> N
         "ThreadSampleTextDeltaMessage",
         "ThreadSearchPartialMessage",
     ]
+
+
+async def test_invalid_notifications_warn_once_per_method(caplog: pytest.LogCaptureFixture) -> None:
+    client = CodexClient()
+    received: list[Any] = []
+    client.add_event_listener(received.append)
+    invalid = {"jsonrpc": "2.0", "method": "thread/sample/textDelta", "params": {"delta": "x"}}
+    valid = {"method": "thread/sample/textDelta", "params": {"requestId": 7, "delta": "Hi"}}
+    with caplog.at_level(logging.DEBUG, logger="codexed"):
+        await client.dispatch._process_message(invalid)
+        await client.dispatch._process_message(invalid)
+        await client.dispatch._process_message({"method": "thread/unknownThing", "params": {}})
+        await client.dispatch._process_message(valid)
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert [r.getMessage().split(" notification")[0] for r in warnings] == [
+        "Dropping thread/sample/textDelta",
+        "Dropping thread/unknownThing",
+    ]
+    assert "params.requestId: Field required." in warnings[0].getMessage()
+    assert "unknown notification method." in warnings[1].getMessage()
+    assert all(r.exc_info is None for r in caplog.records)
+    debug = [r for r in caplog.records if r.levelno == logging.DEBUG and "Dropping" in r.msg]
+    assert len(debug) == 1
+    assert [type(e).__name__ for e in received] == ["ThreadSampleTextDeltaMessage"]
