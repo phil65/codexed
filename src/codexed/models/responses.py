@@ -167,13 +167,19 @@ class RemoteSkillSummary(CodexBaseModel):
 
 
 class SkillsRemoteListResponse(CodexBaseModel):
-    """Response for skills/remote/list request."""
+    """Response for skills/remote/list request.
+
+    Deprecated: upstream removed the endpoint; removed in the next minor release.
+    """
 
     data: list[RemoteSkillSummary]
 
 
 class SkillsRemoteExportResponse(CodexBaseModel):
-    """Response for skills/remote/export request."""
+    """Response for skills/remote/export request.
+
+    Deprecated: upstream removed the endpoint; removed in the next minor release.
+    """
 
     id: str
     path: str

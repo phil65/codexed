@@ -23,7 +23,10 @@ PersistOption = Literal["session", "always"]
 
 
 class SkillsRemoteListParams(CodexBaseModel):
-    """Parameters for skills/remote/list request."""
+    """Parameters for skills/remote/list request.
+
+    Deprecated: upstream removed the endpoint; removed in the next minor release.
+    """
 
     hazelnut_scope: HazelnutScope = "example"
     product_surface: ProductSurface = "codex"
@@ -31,7 +34,10 @@ class SkillsRemoteListParams(CodexBaseModel):
 
 
 class SkillsRemoteExportParams(CodexBaseModel):
-    """Parameters for skills/remote/export request."""
+    """Parameters for skills/remote/export request.
+
+    Deprecated: upstream removed the endpoint; removed in the next minor release.
+    """
 
     hazelnut_id: str
 

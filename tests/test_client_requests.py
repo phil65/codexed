@@ -320,3 +320,17 @@ async def test_warning_requests_are_deprecated_but_still_sent() -> None:
         ("warning", {"message": "thread", "threadId": "thread-1"}),
         ("warning", {"message": "guardian", "threadId": "thread-1"}),
     ]
+
+
+async def test_skills_remote_requests_are_deprecated_but_still_sent() -> None:
+    client, sent = fake_client({
+        "skills/remote/list": {"data": [{"id": "s1", "name": "Skill", "description": "d"}]},
+        "skills/remote/export": {"id": "s1", "path": "/tmp/s1"},
+    })
+    with pytest.warns(DeprecationWarning, match="skills/remote/list"):
+        skills = await client.skills.remote_list()
+    with pytest.warns(DeprecationWarning, match="skills/remote/export"):
+        exported = await client.skills.remote_export("s1")
+    assert [s.id for s in skills] == ["s1"]
+    assert exported.path == "/tmp/s1"
+    assert [method for method, _ in sent] == ["skills/remote/list", "skills/remote/export"]

@@ -2,6 +2,7 @@
 
 import logging
 from typing import TYPE_CHECKING
+from warnings import deprecated
 
 from codexed.models import (
     SkillsConfigWriteParams,
@@ -62,6 +63,10 @@ class CodexSkills:
         params = SkillsConfigWriteParams(path=path, enabled=enabled)
         await self._client.dispatch.send_request("skills/config/write", params)
 
+    @deprecated(
+        "CodexSkills.remote_list() is deprecated: upstream removed `skills/remote/list` from the "
+        "app-server protocol. It will be removed in the next minor release."
+    )
     async def remote_list(
         self,
         *,
@@ -69,7 +74,7 @@ class CodexSkills:
         product_surface: ProductSurface = "codex",
         enabled: bool = False,
     ) -> list[RemoteSkillSummary]:
-        """List remote skills.
+        """List remote skills (deprecated: the endpoint was removed upstream).
 
         Args:
             hazelnut_scope: Scope filter (example/workspace-shared/all-shared/personal)
@@ -88,8 +93,12 @@ class CodexSkills:
         response = SkillsRemoteListResponse.model_validate(result)
         return response.data
 
+    @deprecated(
+        "CodexSkills.remote_export() is deprecated: upstream removed `skills/remote/export` from "
+        "the app-server protocol. It will be removed in the next minor release."
+    )
     async def remote_export(self, hazelnut_id: str) -> SkillsRemoteExportResponse:
-        """Export a skill to remote storage.
+        """Export a skill to remote storage (deprecated: the endpoint was removed upstream).
 
         Args:
             hazelnut_id: ID of the remote skill to export
