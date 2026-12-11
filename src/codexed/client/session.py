@@ -28,6 +28,7 @@ from codexed.models import (
     TextUserInput,
     ThreadArchiveParams,
     ThreadCompactStartParams,
+    ThreadEnvironmentAttachParams,
     ThreadInjectItemsParams,
     ThreadMemoryModeSetParams,
     ThreadReadResponse,
@@ -35,6 +36,8 @@ from codexed.models import (
     ThreadRealtimeListResponse,
     ThreadRevertParams,
     ThreadRevertResponse,
+    ThreadSampleParams,
+    ThreadSampleResponse,
     ThreadSetNameParams,
     ThreadShellCommandParams,
     ThreadTokenUsageUpdatedEvent,
@@ -791,6 +794,83 @@ class Session:
         """Set the thread's memory mode."""
         params = ThreadMemoryModeSetParams(mode=mode, thread_id=self.thread_id)
         await self._client.dispatch.send_request("thread/memoryMode/set", params)
+
+    async def attach_environment(self, environment_id: str, cwd: str, *, turn_id: str) -> None:
+        """Attach a prepared execution environment to this thread (experimental upstream).
+
+        Adds the environment to the thread during the given active turn. Upstream allows
+        this only for a stdio-hosted app-server and a turn that is still running. The
+        server then reports the connection with `thread/environment/connected` /
+        `thread/environment/disconnected` events.
+
+        Args:
+            environment_id: ID of the prepared environment
+            cwd: Working directory inside the environment
+            turn_id: The thread's active turn
+        """
+        params = ThreadEnvironmentAttachParams(
+            environment_id=environment_id, cwd=cwd, thread_id=self.thread_id, turn_id=turn_id
+        )
+        await self._client.dispatch.send_request("thread/environment/attach", params)
+
+    async def sample(
+        self,
+        prompt: str,
+        *,
+        expected_turn_id: str,
+        allow_in_progress_turn: bool | None = None,
+        model: str | None = None,
+        effort: ReasoningEffort | None = None,
+        stream: bool | None = None,
+        interrupt_on_cancel: bool | None = None,
+        disable_mcp: bool | None = None,
+        thread_source: ThreadSource | None = None,
+        turn_trigger: str | None = None,
+        responsesapi_client_metadata: dict[str, Any] | None = None,
+    ) -> ThreadSampleResponse:
+        """Sample one model response from the thread's context without starting a turn.
+
+        Experimental upstream. `prompt` is answered against the history up to
+        `expected_turn_id`; no turn is started and no turn events are streamed.
+
+        Args:
+            prompt: The prompt to sample a response for
+            expected_turn_id: The thread's latest turn (precondition); it must be finished
+                (completed, failed or interrupted) unless `allow_in_progress_turn` is set
+            allow_in_progress_turn: Allow sampling while the latest turn is still running
+            model: Model override (default: the thread's model)
+            effort: Reasoning effort, applied only where the provider and model support
+                cache-preserving effort updates
+            stream: Send provisional text as `thread/sample/textDelta` events before the
+                response (they reach `client.add_event_listener` listeners, keyed by the
+                JSON-RPC request id)
+            interrupt_on_cancel: Override whether cancelling the sample interrupts the
+                upstream request (default: inherited from the thread)
+            disable_mcp: Disable MCP servers (for incremental tools on Responses Lite)
+            thread_source: Source label for the sample
+            turn_trigger: What triggered the sample
+            responsesapi_client_metadata: Extra metadata for Codex's Responses API turn metadata
+
+        Returns:
+            The response: `text` (None if the model attempted a tool call or gave no text),
+            `response_id`, `source_turn_id` and token counts.
+        """
+        params = ThreadSampleParams(
+            thread_id=self.thread_id,
+            prompt=prompt,
+            expected_turn_id=expected_turn_id,
+            allow_in_progress_turn=allow_in_progress_turn,
+            model=model,
+            effort=effort,
+            stream=stream,
+            interrupt_on_cancel=interrupt_on_cancel,
+            disable_mcp=disable_mcp,
+            thread_source=thread_source,
+            turn_trigger=turn_trigger,
+            responsesapi_client_metadata=responsesapi_client_metadata,
+        )
+        result = await self._client.dispatch.send_request("thread/sample", params)
+        return ThreadSampleResponse.model_validate(result)
 
     @deprecated(
         "Session.warning() is deprecated: `warning` is a server->client notification, "

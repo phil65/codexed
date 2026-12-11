@@ -334,3 +334,33 @@ async def test_skills_remote_requests_are_deprecated_but_still_sent() -> None:
     assert [s.id for s in skills] == ["s1"]
     assert exported.path == "/tmp/s1"
     assert [method for method, _ in sent] == ["skills/remote/list", "skills/remote/export"]
+
+
+async def test_attach_environment_params() -> None:
+    client, sent = fake_client({})
+    await fake_session(client).attach_environment("env-1", "/work", turn_id="turn-1")
+    params = {"cwd": "/work", "environmentId": "env-1", "threadId": "thread-1", "turnId": "turn-1"}
+    assert sent == [("thread/environment/attach", params)]
+
+
+async def test_sample_params_and_response() -> None:
+    response = {
+        "responseId": "resp-1",
+        "sourceTurnId": "turn-1",
+        "text": "Hello",
+        "inputTokens": 10,
+        "outputTokens": 2,
+    }
+    client, sent = fake_client({"thread/sample": response})
+    session = fake_session(client)
+    result = await session.sample("Say hi", expected_turn_id="turn-1", model="gpt-5", stream=True)
+    assert (result.text, result.response_id, result.source_turn_id) == ("Hello", "resp-1", "turn-1")
+    assert result.output_tokens == 2  # noqa: PLR2004
+    params = {
+        "threadId": "thread-1",
+        "prompt": "Say hi",
+        "expectedTurnId": "turn-1",
+        "model": "gpt-5",
+        "stream": True,
+    }
+    assert sent == [("thread/sample", params)]

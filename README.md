@@ -153,6 +153,10 @@ async with CodexClient(transport=transport) as client:
   `thread_delete(..., saved_side_chat_ids=[...])`.
 - Guardian reviews (experimental upstream): `session.guardian_review(tool_call)` asks the
   Guardian reviewer whether a tool call would be allowed, without executing it.
+- Thread samples and environments (experimental upstream): `session.sample(prompt,
+  expected_turn_id=...)` samples one model response from the thread's context without
+  starting a turn; `session.attach_environment(environment_id, cwd, turn_id=...)` attaches a
+  prepared environment during an active turn.
 - Streaming events as typed pydantic models, token usage tracking (`session.usage`), and
   listeners for events outside a turn (`client.add_event_listener`).
 - Structured output via pydantic models (`turn_stream_structured`).
