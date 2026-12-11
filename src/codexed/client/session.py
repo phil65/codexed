@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence  # noqa: TC003
 import logging
 from typing import TYPE_CHECKING, Any, Unpack, assert_never
+from warnings import deprecated
 
 from mcp.types import CallToolResult
 from pydantic import BaseModel, TypeAdapter
@@ -791,13 +792,22 @@ class Session:
         params = ThreadMemoryModeSetParams(mode=mode, thread_id=self.thread_id)
         await self._client.dispatch.send_request("thread/memoryMode/set", params)
 
+    @deprecated(
+        "Session.warning() is deprecated: `warning` is a server->client notification, "
+        "current app-servers reject it as a request. It will be removed in the next minor release."
+    )
     async def warning(self, message: str) -> None:
-        """Send a thread-related warning message to the app-server."""
+        """Send a thread-related warning message to the app-server (deprecated)."""
         params = WarningNotification(message=message, thread_id=self.thread_id)
         await self._client.dispatch.send_request("warning", params)
 
+    @deprecated(
+        "Session.guardian_warning() is deprecated: guardian warnings are server->client "
+        "notifications, current app-servers reject them as a request. It will be removed in the "
+        "next minor release."
+    )
     async def guardian_warning(self, message: str) -> None:
-        """Send a thread-related guardian warning message to the app-server."""
+        """Send a thread-related guardian warning to the app-server (deprecated)."""
         params = GuardianWarningNotification(message=message, thread_id=self.thread_id)
         await self._client.dispatch.send_request("warning", params)
 

@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Mapping
 import inspect
 import logging
 from typing import TYPE_CHECKING, Any
+from warnings import deprecated
 
 from pydantic import TypeAdapter
 
@@ -1203,8 +1204,12 @@ class CodexClient:
         response = await self.dispatch.send_request("memory/reset")
         return MemoryResetResponse.model_validate(response)
 
+    @deprecated(
+        "CodexClient.warning() is deprecated: `warning` is a server->client notification, "
+        "current app-servers reject it as a request. It will be removed in the next minor release."
+    )
     async def warning(self, message: str) -> None:
-        """Send a warning message to the app-server."""
+        """Send a warning message to the app-server (deprecated)."""
         params = WarningNotification(message=message)
         await self.dispatch.send_request("warning", params)
 

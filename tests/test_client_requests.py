@@ -304,3 +304,19 @@ async def test_thread_metadata_list_and_summary_turn_metadata() -> None:
     assert listed.client_turn_id == "mine-1"
     assert listed.metadata is not None
     assert listed.metadata.next_cursor == "c1"
+
+
+async def test_warning_requests_are_deprecated_but_still_sent() -> None:
+    client, sent = fake_client({})
+    session = fake_session(client)
+    with pytest.warns(DeprecationWarning, match="server->client notification"):
+        await client.warning("global")
+    with pytest.warns(DeprecationWarning, match="server->client notification"):
+        await session.warning("thread")
+    with pytest.warns(DeprecationWarning, match="server->client notifications"):
+        await session.guardian_warning("guardian")
+    assert sent == [
+        ("warning", {"message": "global"}),
+        ("warning", {"message": "thread", "threadId": "thread-1"}),
+        ("warning", {"message": "guardian", "threadId": "thread-1"}),
+    ]
