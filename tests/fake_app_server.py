@@ -52,6 +52,22 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": req_id, "result": {}})
         if scenario == "server_request":
             send({"jsonrpc": "2.0", "id": "srv-1", "method": "test/ask", "params": {}})
+        if scenario == "resolved_request":  # a user input request the turn's end clears
+            params = {"threadId": THREAD, "turnId": TURN, "itemId": "item-1", "questions": []}
+            send({
+                "jsonrpc": "2.0",
+                "id": "srv-1",
+                "method": "item/tool/requestUserInput",
+                "params": params,
+            })
+    elif method == "fake/resolve":
+        send(
+            {
+                "method": "serverRequest/resolved",
+                "params": {"threadId": THREAD, "requestId": "srv-1"},
+            },
+            {"jsonrpc": "2.0", "id": req_id, "result": {}},
+        )
     elif method == "die":
         sys.stderr.write("panic: something broke\n")
         sys.stderr.flush()

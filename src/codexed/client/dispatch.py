@@ -56,6 +56,7 @@ class Dispatch:
         self._pending_requests: dict[int | str, asyncio.Future[Any]] = {}
         self._reader_task: asyncio.Task[None] | None = None
         self._request_tasks: set[asyncio.Task[None]] = set()
+        self._request_tasks_by_id: dict[int | str, asyncio.Task[None]] = {}
         self._closed_error: TransportClosedError | None = None
 
     @property
@@ -189,15 +190,35 @@ class Dispatch:
                 coro = self._on_server_request(
                     message["method"], message["id"], message.get("params") or {}
                 )
+                request_id = message["id"]
                 task = asyncio.create_task(self._run_server_request(coro, message["method"]))
                 self._request_tasks.add(task)
-                task.add_done_callback(self._request_tasks.discard)
+                self._request_tasks_by_id[request_id] = task
+
+                def _forget(done: asyncio.Task[None]) -> None:
+                    self._request_tasks.discard(done)
+                    if self._request_tasks_by_id.get(request_id) is done:
+                        del self._request_tasks_by_id[request_id]
+
+                task.add_done_callback(_forget)
             case {"id": _}:
                 self._handle_response(message)
             case {"method": _}:
                 await self._on_notification(message["method"], message.get("params") or {})
             case _:
                 raise TypeError(f"Unknown message shape {message}")
+
+    def cancel_server_request(self, request_id: int | str) -> bool:
+        """Cancel the handler of a server request the server no longer waits for.
+
+        Returns:
+            Whether a running handler was cancelled.
+        """
+        task = self._request_tasks_by_id.get(request_id)
+        if task is None or task.done():
+            return False
+        task.cancel()
+        return True
 
     async def _run_server_request(self, coro: Awaitable[None], method: str) -> None:
         try:

@@ -46,6 +46,7 @@ from codexed.models import (
     ModelListParams,
     ModelListResponse,
     RealtimeVoicesList,
+    ServerRequestResolvedMessage,
     ThreadDeleteParams,
     ThreadForkParams,
     ThreadListParams,
@@ -1063,6 +1064,12 @@ class CodexClient:
             return
         if isinstance(event, AccountRateLimitsUpdatedMessage):
             self.account.apply_rate_limits_update(event.params.rate_limits)
+        elif isinstance(event, ServerRequestResolvedMessage):
+            # Answered, or cleared by the server (turn started / completed / interrupted):
+            # a handler still waiting (e.g. for the user) has nothing left to answer.
+            request_id = event.params.request_id
+            if self.dispatch.cancel_server_request(request_id):
+                logger.debug("Server request %s was resolved: handler cancelled", request_id)
 
         thread_id = params.get("threadId")
 

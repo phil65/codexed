@@ -292,3 +292,24 @@ async def test_cancelled_sample_cancels_the_upstream_request(fake_codex: str) ->
             await task
         cancels = [{"method": "thread/sample/cancel", "requestId": request_id}]
         assert await _interrupts(client) == cancels
+
+
+async def test_resolved_server_request_cancels_its_handler(fake_codex: str) -> None:
+    """The server clears a pending request (turn ended): its handler must not wait on."""
+    client = client_for(fake_codex, "resolved_request")
+    asked = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def ask_user(params: Any) -> Any:
+        asked.set()
+        try:
+            await asyncio.Event().wait()  # the user never answers
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    client.register_handler("item/tool/requestUserInput", ask_user)
+    async with client:
+        await asyncio.wait_for(asked.wait(), 5)
+        await asyncio.wait_for(client.dispatch.send_request("fake/resolve"), 5)
+        await asyncio.wait_for(cancelled.wait(), 5)

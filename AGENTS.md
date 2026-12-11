@@ -33,7 +33,10 @@ Layers, bottom to top:
   (`_begin_turn_start` / `_end_turn_start`): the response and the first events can arrive in
   one read. On close every queue gets `None` and `turn_stream` raises `TransportClosedError`.
   `_handle_server_request` answers approval / user-input / dynamic-tool / elicitation requests via
-  handlers registered with `register_handler` (types in `request_handlers.py`).
+  handlers registered with `register_handler` (types in `request_handlers.py`). A
+  `serverRequest/resolved` notification (answered, or cleared by the server when a turn
+  starts, completes or is interrupted) cancels a handler that is still running
+  (`Dispatch.cancel_server_request`).
 - Sub-APIs hung off the client: `client.account` (`client/account.py`, also caches the latest
   rate-limit snapshot), `client.fs`, `client.plugins`, `client.marketplace`, `client.skills`.
 - `src/codexed/client/session.py`: `Session`, a per-thread handle returned by `thread_start` etc.
