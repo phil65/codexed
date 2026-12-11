@@ -173,3 +173,20 @@ async def test_append_requests_and_listing() -> None:
         "order": "position",
     }
     assert (await server.client.realtime_list_voices()).v3 == ["cove"]
+
+
+async def test_exit_does_not_wait_forever_for_the_closed_notification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A stop the server can't complete (or a second stop while closing) sends no
+    # thread/realtime/closed: leaving the context must still return.
+    from codexed.client import realtime
+
+    monkeypatch.setattr(realtime, "STOP_TIMEOUT", 0.05)
+    error = ("thread/realtime/error", {"threadId": THREAD_ID, "message": "stop failed"})
+    server = FakeServer([STARTED], on_stop=[error])
+    async with asyncio.timeout(2):
+        async with server.session.realtime("audio"):
+            pass
+    assert server.methods() == ["thread/realtime/start", "thread/realtime/stop"]
+    assert f"realtime:{THREAD_ID}" not in server.client._realtime_queues

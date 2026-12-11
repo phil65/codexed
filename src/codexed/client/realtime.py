@@ -46,6 +46,12 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_START_TIMEOUT = 45.0
 """Seconds ``__aenter__`` waits for ``thread/realtime/started`` (and the SDP answer)."""
+STOP_TIMEOUT = 10.0
+"""Seconds ``__aexit__`` waits for ``thread/realtime/closed`` after the stop request.
+
+The app-server sends none for a stop it can't complete or one made while the session
+is already closing.
+"""
 
 
 class RealtimeStartOptions(TypedDict, total=False):
@@ -213,11 +219,12 @@ class RealtimeSession:
                 params = ThreadRealtimeStopParams(thread_id=self._thread_id)
                 result = await self._client.dispatch.send_request("thread/realtime/stop", params)
                 ThreadRealtimeStopResponse.model_validate(result)
-                # Drain until we get the closed notification
-                while True:
-                    event = await self._queue.get()
-                    if event is None or isinstance(event, ThreadRealtimeClosedMessage):
-                        break
+                # Drain until we get the closed notification (bounded: it may never come)
+                async with asyncio.timeout(STOP_TIMEOUT):
+                    while True:
+                        event = await self._queue.get()
+                        if event is None or isinstance(event, ThreadRealtimeClosedMessage):
+                            break
         except Exception:
             logger.debug("Error during realtime cleanup", exc_info=True)
         finally:
