@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 from codexed.models import (
     FsCopyParams,
     FsCreateDirectoryParams,
+    FsCreateUniqueDirectoryParams,
+    FsCreateUniqueDirectoryResponse,
     FsGetMetadataParams,
     FsGetMetadataResponse,
     FsReadDirectoryParams,
@@ -63,6 +65,37 @@ class CodexFS:
         """
         params = FsCreateDirectoryParams(path=path, recursive=recursive)
         await self._client.dispatch.send_request("fs/createDirectory", params)
+
+    async def create_unique_directory(
+        self,
+        path: str,
+        *,
+        resolve_symlinks_through: str | None = None,
+        subdirectories: list[str] | None = None,
+    ) -> FsCreateUniqueDirectoryResponse:
+        """Claim a fresh directory at a preferred path (experimental upstream).
+
+        Missing ancestors are created. If ``path`` exists, the server tries ``path-2``
+        through ``path-100``, then UUID suffixes. Retrying after a lost response can create
+        a second directory.
+
+        Args:
+            path: Preferred absolute path; its last component can be up to 218 UTF-8 bytes.
+            resolve_symlinks_through: Absolute ancestor of ``path`` through which symlinks
+                may be resolved. By default no symlink in the path is followed.
+            subdirectories: Up to 16 distinct immediate children to create afterwards.
+
+        Returns:
+            The claimed absolute ``path`` and ``subdirectories_created`` (False if a child
+            could not be created; the directory and the other children are kept).
+        """
+        params = FsCreateUniqueDirectoryParams(
+            path=path,
+            resolve_symlinks_through=resolve_symlinks_through,
+            subdirectories=subdirectories,
+        )
+        result = await self._client.dispatch.send_request("fs/createUniqueDirectory", params)
+        return FsCreateUniqueDirectoryResponse.model_validate(result)
 
     async def get_metadata(self, path: str) -> FsGetMetadataResponse:
         """Get metadata for an absolute path.

@@ -51,6 +51,8 @@ from codexed.models import (
     ThreadListResponse,
     ThreadLoadedListParams,
     ThreadLoadedListResponse,
+    ThreadMetadataListParams,
+    ThreadMetadataListResponse,
     ThreadReadParams,
     ThreadReadResponse,
     ThreadRealtimeListVoicesParams,
@@ -256,6 +258,7 @@ class CodexClient:
         experimental_raw_events: bool = False,
         session_start_source: ThreadStartSource | None = None,
         environments: list[TurnEnvironmentParams] | None = None,
+        use_search_mcp: bool | None = None,
     ) -> Session:
         """Start a new conversation thread.
 
@@ -283,6 +286,8 @@ class CodexClient:
             experimental_raw_events: Emit raw Responses API items (internal)
             session_start_source: Source of the session start
             environments: List of environment variables to set for the thread
+            use_search_mcp: Web search through MCP (True) or the native web search (False);
+                omitted keeps the server's routing. Experimental upstream.
 
         Returns:
             Session wrapping the new thread
@@ -314,6 +319,7 @@ class CodexClient:
             experimental_raw_events=experimental_raw_events,
             session_start_source=session_start_source,
             environments=environments,
+            use_search_mcp=use_search_mcp,
         )
         result = await self.dispatch.send_request("thread/start", params)
         response = ThreadResponse.model_validate(result)
@@ -341,6 +347,7 @@ class CodexClient:
         mcp_servers: Mapping[str, McpServerConfig] | None = None,
         exclude_turns: bool | None = None,
         permissions: str | None = None,
+        use_search_mcp: bool | None = None,
     ) -> Session:
         """Resume an existing thread by ID.
 
@@ -363,6 +370,8 @@ class CodexClient:
             mcp_servers: Per-thread MCP server configurations
             exclude_turns: If true, exclude turns from the thread's history
             permissions: Named permissions profile ID (cannot be combined with sandbox)
+            use_search_mcp: Web search through MCP (True) or the native web search (False);
+                omitted keeps the server's routing. Experimental upstream.
 
         Returns:
             Session wrapping the resumed thread
@@ -392,6 +401,7 @@ class CodexClient:
             personality=personality,
             exclude_turns=exclude_turns,
             permissions=permissions,
+            use_search_mcp=use_search_mcp,
         )
         result = await self.dispatch.send_request("thread/resume", params)
         response = ThreadResponse.model_validate(result)
@@ -423,6 +433,7 @@ class CodexClient:
         permissions: str | None = None,
         attach_to_source: bool | None = None,
         thread_source: ThreadSource | None = None,
+        use_search_mcp: bool | None = None,
     ) -> Session:
         """Fork an existing thread into a new thread with copied history.
 
@@ -458,6 +469,8 @@ class CodexClient:
                 with `ephemeral`. Experimental upstream.
             thread_source: Client-supplied source classification of the fork (the Codex TUI
                 uses `"tui_side_chat"` for its side chats)
+            use_search_mcp: Web search through MCP (True) or the native web search (False);
+                omitted keeps the server's routing. Experimental upstream.
 
         Returns:
             Session wrapping the new forked thread
@@ -491,6 +504,7 @@ class CodexClient:
             permissions=permissions,
             attach_to_source=attach_to_source,
             thread_source=thread_source,
+            use_search_mcp=use_search_mcp,
         )
         result = await self.dispatch.send_request("thread/fork", params)
         response = ThreadResponse.model_validate(result)
@@ -591,6 +605,34 @@ class CodexClient:
         )
         result = await self.dispatch.send_request("thread/turns/list", params)
         return ThreadTurnsListResponse.model_validate(result)
+
+    async def thread_metadata_list(
+        self,
+        thread_id: str,
+        *,
+        turn_id: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> ThreadMetadataListResponse:
+        """A page of a stored thread's saved turn metadata (experimental upstream).
+
+        Compact facts (steers, attachments, web searches) of completed turns, newest turns
+        first. Summary turns from `thread_turns_list` carry their first page in
+        ``Turn.metadata``; continue it here with its turn ID and ``next_cursor``. Collect
+        ``unavailable_turn_ids`` across pages: those turns need their full items. Needs
+        local paginated history.
+
+        Args:
+            thread_id: ID of the thread
+            turn_id: Only this turn's records (keep the same scope on later pages)
+            cursor: ``next_cursor`` of the previous page (follow it even on an empty page)
+            limit: Records per page (default and maximum 128)
+        """
+        params = ThreadMetadataListParams(
+            thread_id=thread_id, turn_id=turn_id, cursor=cursor, limit=limit
+        )
+        result = await self.dispatch.send_request("thread/metadata/list", params)
+        return ThreadMetadataListResponse.model_validate(result)
 
     async def thread_delete(
         self,

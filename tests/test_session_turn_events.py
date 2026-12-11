@@ -74,3 +74,15 @@ async def test_turn_stream_records_token_usage() -> None:
     await consume(session)
     assert session.usage is not None
     assert session.usage.total.total_tokens == 3  # noqa: PLR2004
+
+
+async def test_sample_and_search_stream_notifications_reach_the_listeners() -> None:
+    client = CodexClient()
+    received: list[Any] = []
+    client.add_event_listener(received.append)
+    await client._handle_notification("thread/sample/textDelta", {"requestId": 7, "delta": "Hel"})
+    await client._handle_notification("thread/search/partial", {"requestId": 8, "data": []})
+    assert [type(e).__name__ for e in received] == [
+        "ThreadSampleTextDeltaMessage",
+        "ThreadSearchPartialMessage",
+    ]

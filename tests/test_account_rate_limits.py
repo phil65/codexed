@@ -96,3 +96,24 @@ async def test_read_fills_the_buckets_and_updates_merge_into_them(monkeypatch: A
     bucket = client.account.rate_limits_by_limit_id["codex_mini"]
     assert bucket.primary is not None
     assert (bucket.primary.used_percent, bucket.primary.window_duration_mins) == (9, 300)
+
+
+async def test_read_for_a_thread_provider_leaves_the_default_snapshot(monkeypatch: Any) -> None:
+    client = CodexClient()
+    gateway = {"limitId": "gateway", "primary": None, "secondary": None}
+    results = [{"rateLimits": SNAPSHOT}, {"rateLimits": gateway}]
+    sent: list[dict[str, Any]] = []
+
+    async def send_request(method: str, params: Any = None) -> Any:
+        assert method == "account/rateLimits/read"
+        sent.append(params.model_dump(by_alias=True, exclude_none=True))
+        return results.pop(0)
+
+    monkeypatch.setattr(client.dispatch, "send_request", send_request)
+    await client.account.rate_limits_read()
+    response = await client.account.rate_limits_read(thread_id="thread-1")
+    assert sent == [{}, {"threadId": "thread-1"}]
+    assert response.rate_limits.limit_id == "gateway"
+    assert client.account.rate_limits is not None
+    assert client.account.rate_limits.limit_id == "codex"
+    assert set(client.account.rate_limits_by_limit_id) == {"codex"}

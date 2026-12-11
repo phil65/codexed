@@ -87,6 +87,8 @@ from codexed.models.v2_protocol import (
     ThreadRealtimeTranscriptDeltaMessage,
     ThreadRealtimeTranscriptDoneMessage,
     ThreadRevertedMessage,
+    ThreadSampleTextDeltaMessage,
+    ThreadSearchPartialMessage,
     ThreadSectionChangedMessage,
     ThreadSettingsUpdatedMessage,
     ThreadStatusChangedMessage,
@@ -218,6 +220,8 @@ CodexEvent = Annotated[
     | ThreadEnvironmentConnectedNotification
     | ThreadEnvironmentDisconnectedNotification
     | ThreadSettingsUpdatedMessage
+    | ThreadSampleTextDeltaMessage
+    | ThreadSearchPartialMessage
     | ThreadTokenUsageUpdatedEvent
     | TurnStartedEvent
     | HookStartedMessage

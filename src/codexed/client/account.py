@@ -6,11 +6,13 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, TypeAdapter
 
 from codexed.models import (
+    AccountVoiceSettingsReadParams,
     AccountVoiceSettingsReadResponse,
     AccountVoiceSettingsWriteParams,
     CancelLoginAccountParams,
     CancelLoginAccountResponse,
     GetAccountParams,
+    GetAccountRateLimitsParams,
     GetAccountRateLimitsResponse,
     GetAccountResponse,
     LoginAccountParams,
@@ -135,10 +137,22 @@ class CodexAccount:
         """Logout from the current account."""
         await self._client.dispatch.send_request("account/logout")
 
-    async def rate_limits_read(self) -> GetAccountRateLimitsResponse:
-        """Read account rate limits (also updates :attr:`rate_limits`)."""
-        result = await self._client.dispatch.send_request("account/rateLimits/read")
+    async def rate_limits_read(
+        self, *, thread_id: str | None = None
+    ) -> GetAccountRateLimitsResponse:
+        """Read account rate limits (also updates :attr:`rate_limits`).
+
+        Args:
+            thread_id: Read the limits of this loaded thread's model provider (e.g. a
+                gateway with ``usage_url``) instead of the default one. Such a read does not
+                update :attr:`rate_limits` / :attr:`rate_limits_by_limit_id`: those hold the
+                default account, which ``account/rateLimits/updated`` refers to.
+        """
+        params = GetAccountRateLimitsParams(thread_id=thread_id)
+        result = await self._client.dispatch.send_request("account/rateLimits/read", params)
         response = GetAccountRateLimitsResponse.model_validate(result)
+        if thread_id is not None:
+            return response
         self.rate_limits = response.rate_limits
         buckets = {
             key: RateLimitSnapshot.model_validate(raw)
@@ -154,15 +168,22 @@ class CodexAccount:
         params = SendAddCreditsNudgeEmailParams(credit_type=credit_type)
         await self._client.dispatch.send_request("account/sendAddCreditsNudgeEmail", params)
 
-    async def voice_settings_read(self) -> AccountVoiceSettingsReadResponse:
+    async def voice_settings_read(
+        self, *, spoken_language: str | None = None
+    ) -> AccountVoiceSettingsReadResponse:
         """Read the ChatGPT account's voice preference (experimental).
 
         Realtime voice chat uses this voice; ``thread/realtime/start`` has no voice option.
 
+        Args:
+            spoken_language: Language for localized voice previews
+
         Returns:
-            The selected voice ID and the available voices (ID and display name)
+            The selected voice ID and the available voices (ID, display name, description,
+            accent, preview URL)
         """
-        result = await self._client.dispatch.send_request("account/voiceSettings/read")
+        params = AccountVoiceSettingsReadParams(spoken_language=spoken_language)
+        result = await self._client.dispatch.send_request("account/voiceSettings/read", params)
         return AccountVoiceSettingsReadResponse.model_validate(result)
 
     async def voice_settings_write(self, voice: str) -> None:

@@ -236,3 +236,71 @@ async def test_thread_read_needs_no_session() -> None:
     response = await client.thread_read("thread-1")
     assert response.thread.id == "thread-1"
     assert sent == [("thread/read", {"threadId": "thread-1", "includeTurns": False})]
+
+
+async def test_create_unique_directory() -> None:
+    result = {"path": "/srv/runs/report-2", "subdirectoriesCreated": True}
+    client, sent = fake_client({"fs/createUniqueDirectory": result})
+    response = await client.fs.create_unique_directory(
+        "/srv/runs/report", resolve_symlinks_through="/srv/runs", subdirectories=["data"]
+    )
+    assert (response.path, response.subdirectories_created) == ("/srv/runs/report-2", True)
+    assert sent == [
+        (
+            "fs/createUniqueDirectory",
+            {
+                "path": "/srv/runs/report",
+                "resolveSymlinksThrough": "/srv/runs",
+                "subdirectories": ["data"],
+            },
+        )
+    ]
+
+
+async def test_voice_settings_read_with_spoken_language() -> None:
+    client, sent = fake_client({"account/voiceSettings/read": {"selected": "cove", "voices": []}})
+    await client.account.voice_settings_read(spoken_language="de")
+    assert sent == [("account/voiceSettings/read", {"spokenLanguage": "de"})]
+
+
+async def test_thread_start_resume_fork_pass_use_search_mcp() -> None:
+    client, sent = fake_client({})
+    with pytest.raises(ValidationError):  # empty fake responses, only the params matter
+        await client.thread_start(use_search_mcp=True)
+    with pytest.raises(ValidationError):
+        await client.thread_resume("thread-1", use_search_mcp=False)
+    with pytest.raises(ValidationError):
+        await fake_session(client).fork(use_search_mcp=True)
+    assert [(method, params.get("useSearchMcp")) for method, params in sent] == [
+        ("thread/start", True),
+        ("thread/resume", False),
+        ("thread/fork", True),
+    ]
+
+
+async def test_thread_metadata_list_and_summary_turn_metadata() -> None:
+    record = {"type": "steer", "contentIndex": 0, "input": {"type": "text", "text": "hi"}}
+    entry = {"turnId": "turn-1", "firstSeenOrdinal": 3, "record": record}
+    page = {"data": [entry], "nextCursor": "c2", "unavailableTurnIds": ["turn-0"]}
+    turn = {
+        "id": "turn-1",
+        "status": "completed",
+        "itemsView": "summary",
+        "items": [],
+        "clientTurnId": "mine-1",
+        "metadata": {"data": [entry], "nextCursor": "c1"},
+    }
+    client, sent = fake_client({
+        "thread/metadata/list": page,
+        "thread/turns/list": {"data": [turn]},
+    })
+    response = await client.thread_metadata_list("thread-1", turn_id="turn-1", cursor="c1")
+    assert sent == [
+        ("thread/metadata/list", {"threadId": "thread-1", "turnId": "turn-1", "cursor": "c1"})
+    ]
+    assert response.unavailable_turn_ids == ["turn-0"]
+    assert response.data[0].record.type == "steer"
+    [listed] = (await client.thread_turns_list("thread-1", items_view="summary")).data
+    assert listed.client_turn_id == "mine-1"
+    assert listed.metadata is not None
+    assert listed.metadata.next_cursor == "c1"

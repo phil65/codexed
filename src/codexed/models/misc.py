@@ -21,6 +21,7 @@ from codexed.models.v2_protocol import (
     ThreadHistoryMode,
     ThreadSection,
     ThreadStatus,
+    ThreadTurnMetadataPage,
     TurnError,
     TurnItemsView,
     TurnStatus,
@@ -114,6 +115,15 @@ class Turn(CodexBaseModel):
 
     id: str
 
+    client_turn_id: str | None = None
+    """
+    Opaque identifier supplied by the caller when starting this turn, if any.
+    """
+    metadata: ThreadTurnMetadataPage | None = None
+    """
+    First page of saved metadata of a summary turn from `thread/turns/list` (experimental
+    upstream; null when unavailable). Continue with `CodexClient.thread_metadata_list`.
+    """
     completed_at: int | None = None
     """
     Unix timestamp (in seconds) when the turn completed.

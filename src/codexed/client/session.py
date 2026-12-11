@@ -671,6 +671,7 @@ class Session:
         permissions: str | None = None,
         attach_to_source: bool | None = None,
         thread_source: ThreadSource | None = None,
+        use_search_mcp: bool | None = None,
     ) -> Session:
         """Fork this thread into a new thread with copied history.
 
@@ -701,6 +702,8 @@ class Session:
                 Experimental upstream.
             thread_source: Client-supplied source classification of the fork (the Codex TUI
                 uses `"tui_side_chat"` for its side chats)
+            use_search_mcp: Web search through MCP (True) or the native web search (False);
+                omitted keeps the server's routing. Experimental upstream.
 
         Returns:
             Session wrapping the new forked thread
@@ -728,6 +731,7 @@ class Session:
             permissions=permissions,
             attach_to_source=attach_to_source,
             thread_source=thread_source,
+            use_search_mcp=use_search_mcp,
         )
 
     async def read_resource(self, server: str, uri: str) -> list[ResourceContents]:
