@@ -89,8 +89,21 @@ class Dispatch:
         await self._transport.stop()
         self._close(TransportClosedError("Connection closed"))
 
-    async def send_request(self, method: str, params: BaseModel | None = None) -> Any:
-        """Send a JSON-RPC request and wait for the response."""
+    async def send_request(
+        self,
+        method: str,
+        params: BaseModel | None = None,
+        *,
+        on_sent: Callable[[int | str], None] | None = None,
+    ) -> Any:
+        """Send a JSON-RPC request and wait for the response.
+
+        Args:
+            method: The request method.
+            params: The request parameters.
+            on_sent: Called with the request's id once it is written, e.g. to cancel the
+                request with a method of its own (``thread/sample/cancel``).
+        """
         # The recorded reason (exit code, stderr) first: it says more than "not connected".
         if self._closed_error is not None:
             raise TransportClosedError(str(self._closed_error))
@@ -109,6 +122,8 @@ class Dispatch:
                 await self._transport.send(message)
             except Exception as exc:
                 raise CodexProcessError(f"Failed to send request: {exc}") from exc
+            if on_sent is not None:
+                on_sent(request_id)
             return await future
         finally:  # also when cancelled: no response may ever come
             self._pending_requests.pop(request_id, None)

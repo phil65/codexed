@@ -26,7 +26,7 @@ def fake_client(responses: dict[str, Any]) -> tuple[CodexClient, list[tuple[str,
     client = CodexClient()
     sent: list[tuple[str, dict[str, Any]]] = []
 
-    async def send_request(method: str, params: BaseModel | None = None) -> Any:
+    async def send_request(method: str, params: BaseModel | None = None, **_: Any) -> Any:
         dumped = params.model_dump(by_alias=True, exclude_none=True) if params else {}
         sent.append((method, dumped))
         return responses.get(method, {})

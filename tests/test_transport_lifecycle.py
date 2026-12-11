@@ -168,7 +168,9 @@ async def test_cancelled_turn_stream_interrupts_the_turn(fake_codex: str) -> Non
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert await _interrupts(client) == [{"threadId": "thread-1", "turnId": "turn-1"}]
+        assert await _interrupts(client) == [
+            {"method": "turn/interrupt", "threadId": "thread-1", "turnId": "turn-1"}
+        ]
 
 
 async def test_abandoned_turn_stream_interrupts_the_turn(fake_codex: str) -> None:
@@ -179,7 +181,9 @@ async def test_abandoned_turn_stream_interrupts_the_turn(fake_codex: str) -> Non
             assert event.method == "turn/started"
             break
         await stream.aclose()
-        assert await _interrupts(client) == [{"threadId": "thread-1", "turnId": "turn-1"}]
+        assert await _interrupts(client) == [
+            {"method": "turn/interrupt", "threadId": "thread-1", "turnId": "turn-1"}
+        ]
 
 
 async def test_completed_turn_is_not_interrupted(fake_codex: str) -> None:
@@ -214,7 +218,9 @@ async def test_cancelled_during_leftover_delivery_forgets_and_interrupts_the_tur
         with pytest.raises(asyncio.CancelledError):
             await task
         assert client._turn_queues == {}
-        assert await _interrupts(client) == [{"threadId": "thread-1", "turnId": "turn-1"}]
+        assert await _interrupts(client) == [
+            {"method": "turn/interrupt", "threadId": "thread-1", "turnId": "turn-1"}
+        ]
 
 
 async def test_send_failing_after_close_is_a_process_error(fake_codex: str) -> None:
@@ -270,3 +276,19 @@ async def test_stderr_line_over_the_limit_does_not_stop_draining(fake_codex: str
             await asyncio.sleep(0.05)
         assert "after" in transport.stderr_tail
         assert await asyncio.wait_for(client.dispatch.send_request("ping"), 5)
+
+
+async def test_cancelled_sample_cancels_the_upstream_request(fake_codex: str) -> None:
+    async with client_for(fake_codex, "slow_sample") as client:
+        session = session_for(client)
+        task = asyncio.create_task(session.sample("hi", expected_turn_id="turn-1"))
+        for _ in range(100):  # until the request is on the wire
+            if client.dispatch._pending_requests:
+                break
+            await asyncio.sleep(0.01)
+        (request_id,) = client.dispatch._pending_requests
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        cancels = [{"method": "thread/sample/cancel", "requestId": request_id}]
+        assert await _interrupts(client) == cancels

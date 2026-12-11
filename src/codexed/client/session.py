@@ -63,6 +63,7 @@ from codexed.models.v2_protocol import (
     ThreadApproveGuardianDeniedActionParams,
     ThreadGuardianReviewParams,
     ThreadGuardianReviewResponse,
+    ThreadSampleCancelParams,
 )
 
 
@@ -845,7 +846,8 @@ class Session:
                 response (they reach `client.add_event_listener` listeners, keyed by the
                 JSON-RPC request id)
             interrupt_on_cancel: Override whether cancelling the sample interrupts the
-                upstream request (default: inherited from the thread)
+                upstream request (default: inherited from the thread). Cancelling the
+                call (e.g. the task awaiting it) sends ``thread/sample/cancel``.
             disable_mcp: Disable MCP servers (for incremental tools on Responses Lite)
             thread_source: Source label for the sample
             turn_trigger: What triggered the sample
@@ -869,8 +871,25 @@ class Session:
             turn_trigger=turn_trigger,
             responsesapi_client_metadata=responsesapi_client_metadata,
         )
-        result = await self._client.dispatch.send_request("thread/sample", params)
+        sent_ids: list[int | str] = []
+        try:
+            result = await self._client.dispatch.send_request(
+                "thread/sample", params, on_sent=sent_ids.append
+            )
+        except asyncio.CancelledError:
+            if sent_ids:  # The server samples on unless told: stop it (bounded)
+                await self._cancel_abandoned_sample(sent_ids[0])
+            raise
         return ThreadSampleResponse.model_validate(result)
+
+    async def _cancel_abandoned_sample(self, request_id: int | str) -> None:
+        """Cancel a ``thread/sample`` request whose caller was cancelled (best effort)."""
+        params = ThreadSampleCancelParams(request_id=request_id)
+        try:
+            async with asyncio.timeout(ABANDONED_TURN_INTERRUPT_TIMEOUT):
+                await self._client.dispatch.send_request("thread/sample/cancel", params)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Cancelling abandoned sample %s failed: %s", request_id, exc)
 
     @deprecated(
         "Session.warning() is deprecated: `warning` is a server->client notification, "

@@ -68,8 +68,10 @@ for line in sys.stdin:
             {"method": "turn/started", "params": other},
             {"jsonrpc": "2.0", "id": req_id, "result": {"turn": turn("inProgress")}},
         )
-    elif method == "turn/interrupt":
-        interrupts.append(msg["params"])
+    elif method == "thread/sample" and scenario == "slow_sample":  # runs until cancelled
+        pass
+    elif method in ("turn/interrupt", "thread/sample/cancel"):
+        interrupts.append({"method": method, **msg["params"]})
         send({"jsonrpc": "2.0", "id": req_id, "result": {}})
     elif method == "fake/interrupts":
         send({"jsonrpc": "2.0", "id": req_id, "result": {"interrupts": interrupts}})
