@@ -63,7 +63,8 @@ asyncio.run(main())
 
 Events are a discriminated union (`codexed.CodexEvent`) keyed on the JSON-RPC `method`;
 each event's payload lives in `.params`. `turn_stream` ends after `TurnCompletedEvent` and
-raises `TurnFailedError` when the server reports an error.
+raises `TurnFailedError` when the server reports a final error (an `error` event with
+`will_retry=True`, a stream error Codex retries itself, is only yielded).
 
 ### Structured output
 
@@ -144,7 +145,8 @@ async with CodexClient(transport=transport) as client:
 ## Features
 
 - Full thread lifecycle: `thread_start`, `thread_resume`, `thread_fork`, `thread_list`,
-  `thread_delete`, plus per-thread `Session` operations (steer, interrupt, review, revert,
+  `thread_delete`, stored threads without loading them (`thread_read`, `thread_turns_list`,
+  `thread_metadata_list`), plus per-thread `Session` operations (steer, interrupt, review, revert,
   compact, rename, archive, delete, inject items, MCP tool calls and resource reads).
 - Side chats (experimental upstream): `thread_fork(attach_to_source=True,
   thread_source="tui_side_chat")`, `thread_list(attached_to_thread_id=...)` and

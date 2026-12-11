@@ -23,8 +23,8 @@ Layers, bottom to top:
   fail with `TransportClosedError` (exit code, stderr tail) and `on_close` runs.
   Errors are mapped by `exceptions.map_jsonrpc_error`.
 - `src/codexed/client/client.py`: `CodexClient` (async context manager; sends `initialize` on enter).
-  Global methods (`thread_start/resume/fork/list`, `thread_read` / `thread_turns_list` (a stored
-  thread without loading it), `model_list`, `config_*`, `command_exec`,
+  Global methods (`thread_start/resume/fork/list`, `thread_read` / `thread_turns_list` /
+  `thread_metadata_list` (a stored thread without loading it), `model_list`, `config_*`, `command_exec`,
   `mcp_server_*`, `apps_list`, ...). `_handle_notification` validates every notification with
   `codex_event_adapter` and puts it on the queue keyed `"{thread_id}:{turn_id}"` (or
   `"realtime:{thread_id}"`); events without a running turn go to `add_event_listener` callbacks.
@@ -84,7 +84,7 @@ Models (`src/codexed/models/`):
 ```bash
 uv sync --all-extras                 # setup (default groups: dev, lint, docs)
 uv run pytest                        # tests
-uvx ruff check . && uvx ruff format --check .
+uv run ruff check . && uv run ruff format --check .   # pinned in the lint group
 uv run ty check                      # must pass with no warnings
 uv run deptry src                    # dependency hygiene
 uv run mknodes build                 # docs (mknodes default site, slow)
@@ -92,8 +92,10 @@ uv build
 ```
 
 `duties.py` wraps these (`duty test`, `duty lint`, `duty lint_check`, `duty build`, `duty update`,
-`duty version <bump>`). CI (`.github/workflows/build.yml`) runs ruff, ty and pytest on
-3.13/3.14 x linux/macos/windows; 3.14 is allowed to fail.
+`duty version <bump>`). CI (`.github/workflows/build.yml`) runs ruff and ty once (lint job) and
+`pytest -n auto` on 3.14/3.15 x linux/macos/windows; 3.16 (pre-release) and free-threaded
+3.14t are allowed to fail. Branch pushes run a core matrix (Linux, Windows on 3.14); tags,
+pull requests, the weekly and manual runs the full one.
 
 ## Conventions
 
@@ -118,14 +120,17 @@ uv build
 - When matching events, use `Event(params=...)`. Strict `extra="forbid"` in tests
   (`CODEXED_STRICT_MODELS=1`, set in `tests/conftest.py`) means test payloads must match the
   schema exactly.
-- Models and `codex_event_adapter` use `defer_build=True` (built on first validation):
-  `import codexed` went from ~1.21 s to ~1.07 s; the rest is `mcp.types` (~0.5 s) and creating
-  the generated classes (~0.3 s).
+- Models and `codex_event_adapter` use `defer_build=True` (built on first validation), and
+  the package `__init__`s declare `__lazy_modules__` (PEP 810, effective on 3.15): on 3.15
+  `import codexed` takes ~30 ms (~110 modules); the first use of `CodexClient` or a model
+  loads the rest (~1.2 s, ~600 modules, mostly the generated classes and `mcp`, whose
+  `__init__` imports its client and server). On 3.14 `import codexed` loads everything (~0.6 s).
 - Copier-managed project (`.copier-answers.yml`, template `copier-phil65`): `pyproject.toml`
   structure, workflows, `duties.py`, `mkdocs.yml`, `.pre-commit-config.yaml` come from the
   template. Add dependencies below the `# Only add below (Copier)` markers.
 - `openai` is in the `lint` group only for the type-only import of `openai.types.responses` in
   `client/session.py`; it is not a runtime dependency.
 - `websockets` is optional (`codexed[websocket]`) and imported lazily in `WebSocketTransport`.
-- Pre-commit runs ruff, tombi, ty and the full test suite on every commit.
+- Pre-commit runs ruff, tombi and ty on every commit and the test suite on push (pre-push
+  hook; `prek install` sets up all hook types).
 - `uv.lock` is gitignored.

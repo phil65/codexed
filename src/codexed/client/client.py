@@ -452,7 +452,6 @@ class CodexClient:
             tools: Builtin tool configurations for forked thread
             code_mode: Enable experimental code mode feature flag
             service_tier: Service tier
-            personality: Personality for forked thread
             ephemeral: If true, forked thread is not persisted
             mcp_servers: Per-thread MCP server configurations
             last_turn_id: Fork through this turn (inclusive), omitting later turns

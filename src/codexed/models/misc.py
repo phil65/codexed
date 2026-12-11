@@ -70,9 +70,6 @@ class ToolRequestUserInputQuestion(CodexBaseModel):
 
         Maps question options to enum values, and handles secret/free-text questions.
 
-        Args:
-            question: Codex question with optional options list
-
         Returns:
             JSON Schema property definition
         """
