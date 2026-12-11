@@ -39,9 +39,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "anyenv>=2.0.15",
-  "mcp>=1.27.0",
-  "pydantic",
+  "anyenv>=4.1.0",
+  "mcp>=2.0.0",
+  "pydantic>=2.12.0",
   # Only add below (Copier)
   "stdiorpc>=0.1.0",
 ]
@@ -55,7 +55,7 @@ Source = "https://github.com/phil65/codexed"
 "Spec: Codex app-server" = "https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md"
 
 [project.optional-dependencies]
-websocket = ["websockets>=13.0"]
+websocket = ["websockets>=14.0"]
 
 [dependency-groups]
 dev = [
