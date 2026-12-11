@@ -37,7 +37,8 @@ Layers, bottom to top:
   rate-limit snapshot), `client.fs`, `client.plugins`, `client.marketplace`, `client.skills`.
 - `src/codexed/client/session.py`: `Session`, a per-thread handle returned by `thread_start` etc.
   `turn_stream()` is an async generator that starts a turn, yields events from its queue until
-  `TurnCompletedEvent`, raises `TurnFailedError` on `ErrorMessage`, and records token usage in
+  `TurnCompletedEvent`, raises `TurnFailedError` on a final `ErrorMessage` (not on
+  `will_retry=True`, which Codex retries itself), and records token usage in
   `session.usage`. `turn_stream_structured()` passes a pydantic model as output schema and parses
   `turn.final_response`. Also review, fork, revert, inject items, MCP tool calls, realtime.
 - `src/codexed/client/realtime.py`: `RealtimeSession` (audio/text realtime API) and

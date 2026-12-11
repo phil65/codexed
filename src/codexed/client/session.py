@@ -173,6 +173,8 @@ class Session:
         Yields:
             CodexEvent: Streaming events from the turn
 
+        A final ``error`` event is yielded, then raised as :class:`TurnFailedError`. One
+        with ``will_retry=True`` (a stream error Codex retries on its own) is only yielded.
         Cancelling the consumer, or closing the stream before ``turn/completed``,
         interrupts the turn (``turn/interrupt``).
         """
@@ -248,7 +250,8 @@ class Session:
                         finished = True
                         yield event
                         break
-                    case ErrorMessage(params=ErrorNotification(error=error)):
+                    # will_retry: a stream error Codex retries on its own (yielded below)
+                    case ErrorMessage(params=ErrorNotification(error=error, will_retry=False)):
                         finished = True
                         yield event
                         raise TurnFailedError(error.message, turn_id=turn_id)
@@ -360,8 +363,10 @@ class Session:
             match event:
                 case TurnCompletedEvent(params=TurnCompletedData(turn=t)):
                     turn = t
-                case ErrorMessage(params=ErrorNotification(error=error)):
-                    raise TurnFailedError(error.message, turn_id="unknown")
+                case ErrorMessage(
+                    params=ErrorNotification(error=error, turn_id=turn_id, will_retry=False)
+                ):
+                    raise TurnFailedError(error.message, turn_id=turn_id)
 
         if turn is None:
             raise CodexRequestError(code=-1, message="Turn completed without a TurnCompletedEvent")
@@ -633,7 +638,8 @@ class Session:
                         finished = True
                         yield event
                         break
-                    case ErrorMessage(params=ErrorNotification(error=error)):
+                    # will_retry: a stream error Codex retries on its own (yielded below)
+                    case ErrorMessage(params=ErrorNotification(error=error, will_retry=False)):
                         finished = True
                         yield event
                         raise TurnFailedError(error.message, turn_id=turn_id)

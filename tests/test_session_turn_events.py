@@ -67,6 +67,28 @@ async def test_turn_stream_raises_on_error_event() -> None:
         await consume(session)
 
 
+def _retry_error() -> tuple[str, dict[str, Any]]:
+    error = {"message": "stream disconnected, reconnecting 1/5"}
+    params = {"threadId": THREAD_ID, "turnId": TURN_ID, "error": error, "willRetry": True}
+    return "error", params
+
+
+async def test_turn_stream_continues_after_an_error_that_will_be_retried() -> None:
+    # willRetry: a stream error Codex retries itself; the turn goes on.
+    session = make_session([_retry_error(), completed("done")])
+
+    async def run() -> list[str]:
+        return [event.method async for event in session.turn_stream("q")]
+
+    assert await asyncio.wait_for(run(), 5) == ["error", "turn/completed"]
+
+
+async def test_structured_turn_continues_after_an_error_that_will_be_retried() -> None:
+    session = make_session([_retry_error(), completed('{"value": 7}')])
+    result = await asyncio.wait_for(session.turn_stream_structured("q", Answer), 5)
+    assert result.value == 7  # noqa: PLR2004
+
+
 async def test_turn_stream_records_token_usage() -> None:
     usage = {"total": USAGE, "last": USAGE, "modelContextWindow": 1000}
     params = {"threadId": THREAD_ID, "turnId": TURN_ID, "tokenUsage": usage}
