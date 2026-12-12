@@ -1,0 +1,19 @@
+#:schema https://raw.githubusercontent.com/phil65/repodeck/main/schema/repodeck.schema.json
+schema_version = 1
+
+[[watch]]
+name = "Codex app-server protocol"
+type = "github-release"
+repo = "openai/codex"
+prefix = "rust-v"
+pin_regex = { file = "src/codexed/models/v2_protocol.py", pattern = 'codex-cli ([0-9.]+)' }
+url = "https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md"
+code = ["src/codexed/models/v2_protocol.py", "src/codexed/client/"]
+
+[[tasks]]
+id = "regen-protocol"
+name = "Regenerate Codex v2 protocol models"
+kind = "sync"
+watch = "Codex app-server protocol"
+cmd = "uv run python scripts/generate_codex_reference_models.py"
+prompt = "Update local codex CLI to the latest openai/codex release, regenerate src/codexed/models/v2_protocol.py via scripts/generate_codex_reference_models.py, run pytest, and update AGENTS.md."
