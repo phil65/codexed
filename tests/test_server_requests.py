@@ -41,6 +41,14 @@ COMMAND = {
         "cancel",
     ],
 }
+META = {
+    "codex_approval_kind": "mcp_tool_call",
+    "persist": ["session", "always"],
+    "tool_name": "alpha",
+    "tool_title": "Alpha",
+    "tool_params": {"x": 1},
+    "tool_params_display": [],
+}
 FILE_CHANGE = {**IDS, "reason": None, "grantRoot": None}
 PERMISSIONS = {
     **IDS,
@@ -150,7 +158,7 @@ async def test_auto_approve_accepts(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_elicitation_meta_is_underscored_on_the_wire(monkeypatch: pytest.MonkeyPatch) -> None:
     async def answer(params: Any) -> McpServerElicitationResponse:
         assert isinstance(params, McpElicitationFormParams)
-        assert params.meta == {"codex_approval_kind": "mcp_tool_call", "persist": "session"}
+        assert params.meta == META
         return McpServerElicitationResponse(action="accept", meta={"persist": "session"})
 
     client = CodexClient(on_mcp_elicitation=answer)
@@ -162,7 +170,7 @@ async def test_elicitation_meta_is_underscored_on_the_wire(monkeypatch: pytest.M
         "mode": "form",
         "message": "Allow?",
         "requestedSchema": {"type": "object", "properties": {}},
-        "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": "session"},
+        "_meta": META,
     }
     result = await _ask(client, "mcpServer/elicitation/request", request, monkeypatch)
     assert result == {"action": "accept", "_meta": {"persist": "session"}}

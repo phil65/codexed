@@ -170,6 +170,7 @@ class ToolApprovalMeta(TypedDict, total=False):
 
     codex_approval_kind: Required[Literal["mcp_tool_call"]]
     persist: PersistOption | list[PersistOption]
+    tool_name: str
     tool_title: str
     tool_description: str
     tool_params: dict[str, Any]
