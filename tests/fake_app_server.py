@@ -77,6 +77,14 @@ for line in sys.stdin:
             {"jsonrpc": "2.0", "id": req_id, "result": {"turn": turn("inProgress")}},
             {"method": "turn/started", "params": {"threadId": THREAD, "turn": turn("inProgress")}},
         )
+    elif method == "review/start" and scenario == "slow_review":  # runs until interrupted
+        entered = {"type": "enteredReviewMode", "id": "item-1", "review": "current changes"}
+        item = {"threadId": THREAD, "turnId": TURN, "item": entered, "startedAtMs": 1}
+        result = {"turn": turn("inProgress"), "reviewThreadId": THREAD}
+        send(
+            {"jsonrpc": "2.0", "id": req_id, "result": result},
+            {"method": "item/started", "params": item},
+        )
     elif method == "turn/start" and scenario == "leftover_turn":
         # Another turn's event arrives while this start is in flight: no turn claims it.
         other = {"threadId": "thread-2", "turn": {**turn("inProgress"), "id": "turn-2"}}

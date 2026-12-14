@@ -302,7 +302,11 @@ class Session:
         return TurnSteerResponse.model_validate(result)
 
     async def turn_interrupt(self, turn_id: str) -> None:
-        """Interrupt a running turn."""
+        """Interrupt a running turn.
+
+        An empty ``turn_id`` interrupts whatever runs on the thread. A review needs that:
+        the turn named by its response and events runs under another ID.
+        """
         params = TurnInterruptParams(thread_id=self.thread_id, turn_id=turn_id)
         await self._client.dispatch.send_request("turn/interrupt", params)
 
@@ -654,7 +658,8 @@ class Session:
             if turn_key is not None:
                 self._client._turn_queues.pop(turn_key, None)
             if turn_id is not None and not finished:  # Cancelled, or closed early
-                await self._interrupt_abandoned_turn(review_thread_id, turn_id)
+                # Whatever runs there: the review's turn runs under another ID than its own
+                await self._interrupt_abandoned_turn(review_thread_id, "")
 
     # -- Fork ----------------------------------------------------------------
 

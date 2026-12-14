@@ -11,7 +11,7 @@ import pytest
 from codexed import CodexClient, Session
 from codexed.client.dispatch import Dispatch
 from codexed.exceptions import CodexProcessError, TransportClosedError
-from codexed.models import ThreadResponse
+from codexed.models import ThreadResponse, UncommittedChangesReviewTarget
 from codexed.transport import StdioTransport
 
 
@@ -183,6 +183,19 @@ async def test_abandoned_turn_stream_interrupts_the_turn(fake_codex: str) -> Non
         await stream.aclose()
         assert await _interrupts(client) == [
             {"method": "turn/interrupt", "threadId": "thread-1", "turnId": "turn-1"}
+        ]
+
+
+async def test_abandoned_review_interrupts_what_runs_on_the_thread(fake_codex: str) -> None:
+    """Codex runs a review under another turn ID than its response and events name."""
+    async with client_for(fake_codex, "slow_review") as client:
+        stream = session_for(client).review_stream(UncommittedChangesReviewTarget())
+        async for event in stream:
+            assert event.method == "item/started"
+            break
+        await stream.aclose()
+        assert await _interrupts(client) == [
+            {"method": "turn/interrupt", "threadId": "thread-1", "turnId": ""}
         ]
 
 
