@@ -364,3 +364,16 @@ async def test_sample_params_and_response() -> None:
         "stream": True,
     }
     assert sent == [("thread/sample", params)]
+
+
+async def test_interrupting_the_turn_of_any_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = CodexClient()
+    sent: list[tuple[str, Any]] = []
+
+    async def send_request(method: str, params: Any = None) -> dict[str, Any]:
+        sent.append((method, params.model_dump(by_alias=True)))
+        return {}
+
+    monkeypatch.setattr(client.dispatch, "send_request", send_request)
+    await client.turn_interrupt("child", "u")
+    assert sent == [("turn/interrupt", {"threadId": "child", "turnId": "u"})]

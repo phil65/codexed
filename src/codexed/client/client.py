@@ -64,6 +64,7 @@ from codexed.models import (
     ThreadStartParams,
     ThreadTurnsListParams,
     ThreadTurnsListResponse,
+    TurnInterruptParams,
     WarningNotification,
     codex_event_adapter,
 )
@@ -663,6 +664,14 @@ class CodexClient:
         params = ThreadDeleteParams(thread_id=thread_id, saved_side_chat_ids=saved_side_chat_ids)
         await self.dispatch.send_request("thread/delete", params)
         self._active_threads.difference_update([thread_id, *(saved_side_chat_ids or [])])
+
+    async def turn_interrupt(self, thread_id: str, turn_id: str) -> None:
+        """Interrupt a running turn of any thread, e.g. of a subagent's.
+
+        For a thread you hold a `Session` of: `Session.turn_interrupt`.
+        """
+        params = TurnInterruptParams(thread_id=thread_id, turn_id=turn_id)
+        await self.dispatch.send_request("turn/interrupt", params)
 
     async def thread_loaded_list(
         self,

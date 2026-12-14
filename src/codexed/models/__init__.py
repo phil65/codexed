@@ -220,6 +220,8 @@ from codexed.models.v2_types import (
     WriteStatus,
 )
 from codexed.models.v2_protocol import (
+    GuardianWarningMessage,
+    WarningMessage,
     ByteRange,
     CollabAgentState,
     MarketplaceUpgradeParams,
@@ -721,6 +723,7 @@ __all__ = [
     "GuardianRootEvidence",
     "GuardianRootEvidenceMessage1",
     "GuardianRootEvidenceMessage2",
+    "GuardianWarningMessage",
     "HazelnutScope",
     "HookCompletedMessage",
     "HookCompletedNotification",
@@ -1048,6 +1051,7 @@ __all__ = [
     "UnknownCommandAction",
     "UserInput",
     "ViewImageToolConfig",
+    "WarningMessage",
     "WarningNotification",
     "WebSearchAction",
     "WebSearchCallResponseItem",
