@@ -161,7 +161,7 @@ async with CodexClient(transport=transport) as client:
   listeners for events outside a turn (`client.add_event_listener`).
 - Structured output via pydantic models (`turn_stream_structured`).
 - Programmatic MCP server injection (global or per thread) and builtin tool configuration.
-- Server-request handlers for command/file-change/skill approvals, user input, dynamic tool
+- Server-request handlers for command, file-change and permission approvals, user input, dynamic tool
   calls and MCP elicitation.
 - Sub-APIs for account and rate limits (`client.account`), file system (`client.fs`), skills,
   plugins and marketplace, config read/write, models, apps and experimental features.

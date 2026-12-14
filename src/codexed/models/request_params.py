@@ -1,16 +1,23 @@
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Required, TypedDict
 
-from pydantic import Discriminator, TypeAdapter
+from pydantic import (
+    Discriminator,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+)
 
 from codexed.models.base import CodexBaseModel
-from codexed.models.codex_types import ApprovalDecision
 from codexed.models.misc import (
+    CommandApprovalDecision,
     ExecPolicyAmendment,
     NetworkApprovalContext,
     NetworkPolicyAmendment,
     ToolRequestUserInputQuestion,
 )
-from codexed.models.v2_protocol import CommandAction
+from codexed.models.v2_protocol import CommandAction, RequestPermissionProfile
 
 
 if TYPE_CHECKING:
@@ -18,6 +25,9 @@ if TYPE_CHECKING:
 
 
 HazelnutScope = Literal["example", "workspace-shared", "all-shared", "personal"]
+CommandApprovalKind = Literal["command", "humanCommand", "writeStdin"]
+"""What a command approval is for: a command, a managed checkpoint that needs a human (only
+``accept``, ``decline``, ``cancel``), or input to a running terminal."""
 ProductSurface = Literal["chatgpt", "codex", "api", "atlas"]
 PersistOption = Literal["session", "always"]
 
@@ -50,10 +60,13 @@ class SkillsRemoteExportParams(CodexBaseModel):
 class CommandExecutionRequestApprovalParams(CodexBaseModel):
     """Parameters for item/commandExecution/requestApproval server request."""
 
+    kind: CommandApprovalKind | str = "command"
     thread_id: str
     turn_id: str
     item_id: str
+    started_at_ms: int | None = None
     approval_id: str | None = None
+    environment_id: str | None = None
     reason: str | None = None
     network_approval_context: NetworkApprovalContext | None = None
     command: str | None = None
@@ -62,7 +75,22 @@ class CommandExecutionRequestApprovalParams(CodexBaseModel):
     additional_permissions: dict[str, Any] | None = None
     proposed_execpolicy_amendment: ExecPolicyAmendment | None = None
     proposed_network_policy_amendments: list[NetworkPolicyAmendment] | None = None
-    available_decisions: list[ApprovalDecision] | None = None
+    available_decisions: list[CommandApprovalDecision] | None = None
+    """The decisions to offer, in order (without those this version doesn't know)."""
+
+    @field_validator("available_decisions", mode="wrap")
+    @classmethod
+    def _known_decisions(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        """Leave out decisions of a newer Codex: the request stays answerable."""
+        if not isinstance(value, list):
+            return handler(value)
+        known: list[CommandApprovalDecision] = []
+        for decision in value:
+            try:
+                known.extend(handler([decision]))
+            except ValidationError:
+                continue
+        return known
 
 
 class FileChangeRequestApprovalParams(CodexBaseModel):
@@ -71,8 +99,26 @@ class FileChangeRequestApprovalParams(CodexBaseModel):
     thread_id: str
     turn_id: str
     item_id: str
+    started_at_ms: int | None = None
     reason: str | None = None
     grant_root: str | None = None
+
+
+class PermissionsRequestApprovalParams(CodexBaseModel):
+    """Parameters for item/permissions/requestApproval server request.
+
+    Codex asks for permissions beyond its sandbox (paths, network). Answer with the part to
+    grant (``GrantedPermissionProfile.from_request`` for all of it, an empty one for none).
+    """
+
+    thread_id: str
+    turn_id: str
+    item_id: str
+    started_at_ms: int | None = None
+    cwd: str
+    environment_id: str | None = None
+    reason: str | None = None
+    permissions: RequestPermissionProfile
 
 
 class ToolRequestUserInputParams(CodexBaseModel):
@@ -82,10 +128,17 @@ class ToolRequestUserInputParams(CodexBaseModel):
     turn_id: str
     item_id: str
     questions: list[ToolRequestUserInputQuestion]
+    is_blocking: bool = True
+    """Whether Codex waits for the answer before it goes on."""
+    auto_resolution_ms: int | None = None
+    """Codex goes on without an answer after this time."""
 
 
 class SkillRequestApprovalParams(CodexBaseModel):
-    """Parameters for skill/requestApproval server request."""
+    """Parameters for skill/requestApproval server request.
+
+    Deprecated: upstream removed the request; removed in the next minor release.
+    """
 
     item_id: str
     skill_name: str
@@ -98,7 +151,10 @@ class DynamicToolCallParams(CodexBaseModel):
     turn_id: str
     call_id: str
     tool: str
+    namespace: str | None = None
     arguments: Any
+    supported_result_format: Any | None = None
+    """Optional response format the runtime serving this call supports."""
 
 
 class ToolApprovalParamDisplay(TypedDict):
@@ -146,7 +202,8 @@ class _McpElicitationBase(CodexBaseModel):
     thread_id: str
     turn_id: str | None = None
     server_name: str
-    meta: ToolApprovalMeta | Any | None = None
+    environment_id: str | None = None
+    meta: ToolApprovalMeta | Any | None = Field(default=None, alias="_meta")
     """Approval metadata when ``tool_call_mcp_elicitation`` is enabled; otherwise server-defined."""
     message: str
 

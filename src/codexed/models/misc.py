@@ -1,12 +1,12 @@
 """Pydantic models for Codex JSON-RPC API requests and responses."""
 
-from typing import Any
+from typing import Any, Self
 
 from mcp.types import Resource, ResourceTemplate, Tool
 from pydantic import Field
 
-from codexed.models.base import CodexBaseModel
-from codexed.models.codex_types import SkillApprovalDecision
+from codexed.models.base import CodexBaseModel, SnakeCaseModel
+from codexed.models.codex_types import ApprovalDecision, SkillApprovalDecision
 from codexed.models.thread_item import ThreadItem, ThreadItemAgentMessage
 from codexed.models.v2_protocol import (
     AbsolutePathBuf,
@@ -42,10 +42,56 @@ class NetworkPolicyAmendment(CodexBaseModel):
     action: NetworkDomainPermission
 
 
-class ExecPolicyAmendment(CodexBaseModel):
-    """Proposed execpolicy amendment (prefix rule)."""
+type ExecPolicyAmendment = list[str]
+"""Proposed execpolicy amendment: the command prefix that then runs without asking."""
 
-    command: list[str]
+
+class _ExecpolicyAmendmentBody(SnakeCaseModel):
+    execpolicy_amendment: ExecPolicyAmendment
+
+
+class AcceptWithExecpolicyAmendment(CodexBaseModel):
+    """Approve a command, and from now on every command with the same prefix."""
+
+    accept_with_execpolicy_amendment: _ExecpolicyAmendmentBody
+
+    @classmethod
+    def of(cls, amendment: ExecPolicyAmendment) -> Self:
+        """The decision for ``amendment`` (the request's ``proposed_execpolicy_amendment``)."""
+        body = _ExecpolicyAmendmentBody(execpolicy_amendment=amendment)
+        return cls(accept_with_execpolicy_amendment=body)
+
+    @property
+    def amendment(self) -> ExecPolicyAmendment:
+        """The command prefix that then runs without asking."""
+        return self.accept_with_execpolicy_amendment.execpolicy_amendment
+
+
+class _NetworkPolicyAmendmentBody(SnakeCaseModel):
+    network_policy_amendment: NetworkPolicyAmendment
+
+
+class ApplyNetworkPolicyAmendment(CodexBaseModel):
+    """Allow or deny a host from now on (the rule's ``action``)."""
+
+    apply_network_policy_amendment: _NetworkPolicyAmendmentBody
+
+    @classmethod
+    def of(cls, amendment: NetworkPolicyAmendment) -> Self:
+        """The decision for one of the request's ``proposed_network_policy_amendments``."""
+        body = _NetworkPolicyAmendmentBody(network_policy_amendment=amendment)
+        return cls(apply_network_policy_amendment=body)
+
+    @property
+    def amendment(self) -> NetworkPolicyAmendment:
+        """The rule for the host."""
+        return self.apply_network_policy_amendment.network_policy_amendment
+
+
+type CommandApprovalDecision = (
+    ApprovalDecision | AcceptWithExecpolicyAmendment | ApplyNetworkPolicyAmendment
+)
+"""Answer to a command approval request."""
 
 
 class ToolRequestUserInputOption(CodexBaseModel):
@@ -102,7 +148,10 @@ class ToolRequestUserInputAnswer(CodexBaseModel):
 
 
 class SkillRequestApprovalResponse(CodexBaseModel):
-    """Response for skill/requestApproval server request."""
+    """Response for skill/requestApproval server request.
+
+    Deprecated: upstream removed the request; removed in the next minor release.
+    """
 
     decision: SkillApprovalDecision
 

@@ -12,7 +12,10 @@ from codexed.models import (
     DynamicToolCallResponse,
     FileChangeRequestApprovalParams,
     FileChangeRequestApprovalResponse,
+    GrantedPermissionProfile,
     McpServerElicitationResponse,
+    PermissionsRequestApprovalParams,
+    PermissionsRequestApprovalResponse,
     SkillRequestApprovalParams,
     SkillRequestApprovalResponse,
     ToolRequestUserInputParams,
@@ -29,6 +32,7 @@ from codexed.models.request_params import (
 # Server request method constants
 SERVER_REQUEST_COMMAND_APPROVAL = "item/commandExecution/requestApproval"
 SERVER_REQUEST_FILE_CHANGE_APPROVAL = "item/fileChange/requestApproval"
+SERVER_REQUEST_PERMISSIONS_APPROVAL = "item/permissions/requestApproval"
 SERVER_REQUEST_USER_INPUT = "item/tool/requestUserInput"
 SERVER_REQUEST_DYNAMIC_TOOL_CALL = "item/tool/call"
 SERVER_REQUEST_SKILL_APPROVAL = "skill/requestApproval"
@@ -37,6 +41,7 @@ SERVER_REQUEST_MCP_ELICITATION = "mcpServer/elicitation/request"
 HandlerMethod = Literal[
     "item/commandExecution/requestApproval",
     "item/fileChange/requestApproval",
+    "item/permissions/requestApproval",
     "item/tool/requestUserInput",
     "item/tool/call",
     "skill/requestApproval",
@@ -46,6 +51,7 @@ HandlerMethod = Literal[
 ServerRequestParams = (
     CommandExecutionRequestApprovalParams
     | FileChangeRequestApprovalParams
+    | PermissionsRequestApprovalParams
     | SkillRequestApprovalParams
     | ToolRequestUserInputParams
     | DynamicToolCallParams
@@ -57,6 +63,7 @@ ServerRequestParams = (
 ServerRequestResponse = (
     CommandExecutionRequestApprovalResponse
     | FileChangeRequestApprovalResponse
+    | PermissionsRequestApprovalResponse
     | SkillRequestApprovalResponse
     | ToolRequestUserInputResponse
     | DynamicToolCallResponse
@@ -85,11 +92,13 @@ McpElicitationHandler = Callable[
 ApprovalParams = (
     CommandExecutionRequestApprovalParams
     | FileChangeRequestApprovalParams
+    | PermissionsRequestApprovalParams
     | SkillRequestApprovalParams
 )
 ApprovalResponse = (
     CommandExecutionRequestApprovalResponse
     | FileChangeRequestApprovalResponse
+    | PermissionsRequestApprovalResponse
     | SkillRequestApprovalResponse
 )
 ApprovalHandler = Callable[[ApprovalParams], Awaitable[ApprovalResponse]]
@@ -110,6 +119,10 @@ SERVER_REQUEST_TYPES: dict[str, tuple[ParamsValidator, type[ServerRequestRespons
     SERVER_REQUEST_FILE_CHANGE_APPROVAL: (
         FileChangeRequestApprovalParams,
         FileChangeRequestApprovalResponse,
+    ),
+    SERVER_REQUEST_PERMISSIONS_APPROVAL: (
+        PermissionsRequestApprovalParams,
+        PermissionsRequestApprovalResponse,
     ),
     SERVER_REQUEST_USER_INPUT: (
         ToolRequestUserInputParams,
@@ -137,12 +150,19 @@ def create_auto_approve_dict() -> dict[str, ServerRequestHandler]:
     async def auto_approve_command(
         _params: ServerRequestParams,
     ) -> ServerRequestResponse:
-        return CommandExecutionRequestApprovalResponse(decision="allow")
+        return CommandExecutionRequestApprovalResponse(decision="accept")
 
     async def auto_approve_file_change(
         _params: ServerRequestParams,
     ) -> ServerRequestResponse:
-        return FileChangeRequestApprovalResponse(decision="allow")
+        return FileChangeRequestApprovalResponse(decision="accept")
+
+    async def auto_approve_permissions(
+        params: ServerRequestParams,
+    ) -> ServerRequestResponse:
+        assert isinstance(params, PermissionsRequestApprovalParams)
+        granted = GrantedPermissionProfile.from_request(params.permissions)
+        return PermissionsRequestApprovalResponse(permissions=granted)
 
     async def auto_approve_user_input(
         _params: ServerRequestParams,
@@ -167,6 +187,7 @@ def create_auto_approve_dict() -> dict[str, ServerRequestHandler]:
     dct: dict[str, ServerRequestHandler] = {}
     dct[SERVER_REQUEST_COMMAND_APPROVAL] = auto_approve_command
     dct[SERVER_REQUEST_FILE_CHANGE_APPROVAL] = auto_approve_file_change
+    dct[SERVER_REQUEST_PERMISSIONS_APPROVAL] = auto_approve_permissions
     dct[SERVER_REQUEST_USER_INPUT] = auto_approve_user_input
     dct[SERVER_REQUEST_DYNAMIC_TOOL_CALL] = auto_approve_dynamic_tool
     dct[SERVER_REQUEST_SKILL_APPROVAL] = auto_approve_skill

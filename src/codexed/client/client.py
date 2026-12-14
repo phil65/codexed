@@ -73,6 +73,7 @@ from codexed.request_handlers import (
     SERVER_REQUEST_DYNAMIC_TOOL_CALL,
     SERVER_REQUEST_FILE_CHANGE_APPROVAL,
     SERVER_REQUEST_MCP_ELICITATION,
+    SERVER_REQUEST_PERMISSIONS_APPROVAL,
     SERVER_REQUEST_SKILL_APPROVAL,
     SERVER_REQUEST_TYPES,
     SERVER_REQUEST_USER_INPUT,
@@ -159,7 +160,7 @@ class CodexClient:
             mcp_servers: Optional MCP servers to inject programmatically.
                 Keys are server names, values are server configurations.
             on_approval: Handler for all approval requests
-                (command execution, file change, and skill approval).
+                (command execution, file change, additional permissions).
             on_user_input: Handler for tool user input requests.
             on_dynamic_tool_call: Handler for dynamic tool call requests.
             on_mcp_elicitation: Handler for MCP elicitation requests.
@@ -209,6 +210,7 @@ class CodexClient:
         if on_approval:
             self.register_handler(SERVER_REQUEST_COMMAND_APPROVAL, on_approval)  # ty: ignore[invalid-argument-type]
             self.register_handler(SERVER_REQUEST_FILE_CHANGE_APPROVAL, on_approval)  # ty: ignore[invalid-argument-type]
+            self.register_handler(SERVER_REQUEST_PERMISSIONS_APPROVAL, on_approval)  # ty: ignore[invalid-argument-type]
             self.register_handler(SERVER_REQUEST_SKILL_APPROVAL, on_approval)  # ty: ignore[invalid-argument-type]
         if on_user_input:
             self.register_handler(SERVER_REQUEST_USER_INPUT, on_user_input)  # ty: ignore[invalid-argument-type]

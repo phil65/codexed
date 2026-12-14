@@ -1,5 +1,7 @@
 """MCP server configs reach Codex with their tool approval mode."""
 
+import tomllib
+
 from codexed.helpers import merge_config
 from codexed.models import HttpMcpServer, StdioMcpServer
 
@@ -23,3 +25,31 @@ def test_approval_mode_in_a_threads_config() -> None:
         "enabled": True,
         "default_tools_approval_mode": "approve",
     }
+
+
+def test_tool_filters_and_timeouts() -> None:
+    server = StdioMcpServer(
+        command="srv",
+        enabled_tools=["read", 'od"d'],
+        disabled_tools=["write"],
+        startup_timeout_sec=5,
+        tool_timeout_sec=30.5,
+    )
+    toml = server.to_config_toml("a")
+    assert tomllib.loads(toml.replace("mcp_servers.a=", "a="))["a"] == {
+        "command": "srv",
+        "enabled_tools": ["read", 'od"d'],
+        "disabled_tools": ["write"],
+        "startup_timeout_sec": 5.0,
+        "tool_timeout_sec": 30.5,
+    }
+    config = merge_config(None, None, None, {"a": server})
+    assert config is not None
+    assert config["mcp_servers"]["a"]["disabled_tools"] == ["write"]
+
+
+def test_values_are_escaped_for_toml() -> None:
+    env = {"KEY": 'say "hi"', "my.key": "ü\n"}
+    server = StdioMcpServer(command=r"C:\tools\srv.exe", args=['a "b"'], env=env)
+    parsed = tomllib.loads(server.to_config_toml("a").replace("mcp_servers.a=", "a="))["a"]
+    assert parsed == {"command": r"C:\tools\srv.exe", "args": ['a "b"'], "env": env}

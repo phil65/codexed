@@ -1,6 +1,8 @@
 """MCP server configuration models."""
 
-from typing import Literal
+import json
+import re
+from typing import Any, Literal
 
 from mcp.types import BlobResourceContents, TextResourceContents
 from pydantic import BaseModel
@@ -19,55 +21,68 @@ type ToolApprovalMode = Literal["auto", "prompt", "writes", "approve"]
 """
 
 
-class StdioMcpServer(BaseModel):
+class _McpServer(BaseModel):
+    """Settings every kind of MCP server has."""
+
+    enabled: bool = True
+    default_tools_approval_mode: ToolApprovalMode | None = None
+    """When Codex asks before calling this server's tools (Codex's default: ``auto``)."""
+    enabled_tools: list[str] | None = None
+    """The only tools to offer from this server (None: all)."""
+    disabled_tools: list[str] | None = None
+    """Tools not to offer from this server (taken out of ``enabled_tools`` too)."""
+    startup_timeout_sec: float | None = None
+    """How long the server may take to start and list its tools."""
+    tool_timeout_sec: float | None = None
+    """How long a tool call may take."""
+
+    def to_config_toml(self, name: str) -> str:
+        """The ``mcp_servers`` entry as a ``--config`` override."""
+        values = self.model_dump(exclude_none=True, exclude_defaults=True)
+        parts = [
+            f"{key} = {_toml_value(values[key])}" for key in self._toml_keys() if key in values
+        ]
+        return f"mcp_servers.{name}={{{', '.join(parts)}}}"
+
+    @classmethod
+    def _toml_keys(cls) -> list[str]:
+        """Field order in the config: the subclass's own first."""
+        shared = list(_McpServer.model_fields)
+        return [key for key in cls.model_fields if key not in shared] + shared
+
+
+class StdioMcpServer(_McpServer):
     """MCP server running as a subprocess via stdio transport."""
 
     command: str
     args: list[str] = []
     env: dict[str, str] | None = None
-    enabled: bool = True
-    default_tools_approval_mode: ToolApprovalMode | None = None
-    """When Codex asks before calling this server's tools (Codex's default: ``auto``)."""
-
-    def to_config_toml(self, name: str) -> str:
-        parts = [f'command = "{self.command}"']
-        if self.args:
-            args_str = ", ".join(f'"{arg}"' for arg in self.args)
-            parts.append(f"args = [{args_str}]")
-        if self.env:
-            # env as inline table
-            env_items = ", ".join(f'{k} = "{v}"' for k, v in self.env.items())
-            parts.append(f"env = {{{env_items}}}")
-        if not self.enabled:
-            parts.append("enabled = false")
-        if self.default_tools_approval_mode:
-            parts.append(f'default_tools_approval_mode = "{self.default_tools_approval_mode}"')
-        return f"mcp_servers.{name}={{{', '.join(parts)}}}"
 
 
-class HttpMcpServer(BaseModel):
+class HttpMcpServer(_McpServer):
     """MCP server accessible via HTTP/SSE transport."""
 
     url: str
     bearer_token_env_var: str | None = None
     http_headers: dict[str, str] | None = None
-    enabled: bool = True
-    default_tools_approval_mode: ToolApprovalMode | None = None
-    """When Codex asks before calling this server's tools (Codex's default: ``auto``)."""
 
-    def to_config_toml(self, name: str) -> str:
-        parts = [f'url = "{self.url}"']
-        if self.bearer_token_env_var:
-            parts.append(f'bearer_token_env_var = "{self.bearer_token_env_var}"')
-        if self.http_headers:
-            # headers as inline table
-            headers_items = ", ".join(f'{k} = "{v}"' for k, v in self.http_headers.items())
-            parts.append(f"http_headers = {{{headers_items}}}")
-        if not self.enabled:
-            parts.append("enabled = false")
-        if self.default_tools_approval_mode:
-            parts.append(f'default_tools_approval_mode = "{self.default_tools_approval_mode}"')
-        return f"mcp_servers.{name}={{{', '.join(parts)}}}"
+
+def _toml_value(value: Any) -> str:
+    """``value`` as TOML (a JSON string is a valid TOML basic string, DEL aside)."""
+    match value:
+        case bool() | int() | float() | str():
+            return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+        case list():
+            return f"[{', '.join(_toml_value(item) for item in value)}]"
+        case dict():
+            items = (f"{_toml_key(key)} = {_toml_value(item)}" for key, item in value.items())
+            return f"{{{', '.join(items)}}}"
+        case _:
+            raise TypeError(f"Not a config value: {value!r}")
+
+
+def _toml_key(key: str) -> str:
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else _toml_value(key)
 
 
 McpServerConfig = StdioMcpServer | HttpMcpServer

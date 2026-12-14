@@ -22,7 +22,12 @@ from codexed.models.base import (
     JsonRpcRequest,
     JsonRpcResponse,
 )
-from codexed.models.codex_types import ElicitationAction, ApprovalDecision, SkillApprovalDecision
+from codexed.models.codex_types import (
+    ApprovalDecision,
+    ElicitationAction,
+    PermissionGrantScope,
+    SkillApprovalDecision,
+)
 
 from codexed.models.event_data import (
     ItemCompletedData,
@@ -57,6 +62,9 @@ from codexed.models.mcp_server import (
     ToolApprovalMode,
 )
 from codexed.models.misc import (
+    AcceptWithExecpolicyAmendment,
+    ApplyNetworkPolicyAmendment,
+    CommandApprovalDecision,
     ExecPolicyAmendment,
     McpServerStatusEntry,
     NetworkApprovalContext,
@@ -72,12 +80,14 @@ from codexed.models.misc import (
 from codexed.models.request_params import (
     HazelnutScope,
     ProductSurface,
+    CommandApprovalKind,
     CommandExecutionRequestApprovalParams,
     DynamicToolCallParams,
     FileChangeRequestApprovalParams,
     McpElicitationFormParams,
     McpElicitationUrlParams,
     McpServerElicitationRequestParams,
+    PermissionsRequestApprovalParams,
     SkillRequestApprovalParams,
     SkillsRemoteExportParams,
     SkillsRemoteListParams,
@@ -88,8 +98,10 @@ from codexed.models.responses import (
     CommandExecutionRequestApprovalResponse,
     DynamicToolCallResponse,
     FileChangeRequestApprovalResponse,
+    GrantedPermissionProfile,
     ListMcpServerStatusResponse,
     McpServerElicitationResponse,
+    PermissionsRequestApprovalResponse,
     RemoteSkillSummary,
     ReviewStartResponse,
     SkillsRemoteExportResponse,
@@ -542,6 +554,7 @@ from codexed.models.v2_protocol import (
 )
 
 __all__ = [
+    "AcceptWithExecpolicyAmendment",
     "AccountLoginCompletedMessage",
     "AccountLoginCompletedNotification",
     "AccountRateLimitsUpdatedMessage",
@@ -564,6 +577,7 @@ __all__ = [
     "AppMetadata",
     "AppReview",
     "AppScreenshot",
+    "ApplyNetworkPolicyAmendment",
     "ApplyPatchToolConfig",
     "ApprovalDecision",
     "ApprovalsReviewer",
@@ -591,6 +605,8 @@ __all__ = [
     "CollaborationModeListResponse",
     "CollaborationModeMask",
     "CommandAction",
+    "CommandApprovalDecision",
+    "CommandApprovalKind",
     "CommandExecOutputDeltaMessage",
     "CommandExecOutputDeltaNotification",
     "CommandExecOutputStream",
@@ -699,6 +715,7 @@ __all__ = [
     "GetAccountRateLimitsResponse",
     "GetAccountResponse",
     "GitInfo",
+    "GrantedPermissionProfile",
     "Granular",
     "GrepFilesToolConfig",
     "GuardianRootEvidence",
@@ -806,6 +823,9 @@ __all__ = [
     "OtherWebSearchAction",
     "PatchApplyStatus",
     "PatchChangeKind",
+    "PermissionGrantScope",
+    "PermissionsRequestApprovalParams",
+    "PermissionsRequestApprovalResponse",
     "Personality",
     "PlanDeltaNotification",
     "PlanToolConfig",

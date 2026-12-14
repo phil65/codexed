@@ -1,8 +1,11 @@
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
+
+from pydantic import Field
 
 from codexed.models.base import CodexBaseModel
-from codexed.models.codex_types import ApprovalDecision, ElicitationAction
+from codexed.models.codex_types import ApprovalDecision, ElicitationAction, PermissionGrantScope
 from codexed.models.misc import (
+    CommandApprovalDecision,
     McpServerStatusEntry,
     Thread,
     ToolRequestUserInputAnswer,
@@ -11,12 +14,15 @@ from codexed.models.misc import (
 )
 from codexed.models.v2_protocol import (
     ActivePermissionProfile,
+    AdditionalFileSystemPermissions,
+    AdditionalNetworkPermissions,
     ApprovalsReviewer,
     AskForApproval,
     CollaborationMode,
     DynamicToolCallOutputContentItem,
     MultiAgentMode,
     ReasoningEffort,
+    RequestPermissionProfile,
     SandboxPolicy,
     ThreadReadState,
 )
@@ -29,13 +35,34 @@ if TYPE_CHECKING:
 class CommandExecutionRequestApprovalResponse(CodexBaseModel):
     """Response for item/commandExecution/requestApproval server request."""
 
-    decision: ApprovalDecision
+    decision: CommandApprovalDecision
 
 
 class FileChangeRequestApprovalResponse(CodexBaseModel):
     """Response for item/fileChange/requestApproval server request."""
 
     decision: ApprovalDecision
+
+
+class GrantedPermissionProfile(CodexBaseModel):
+    """Permissions granted to Codex (empty: none)."""
+
+    file_system: AdditionalFileSystemPermissions | None = None
+    network: AdditionalNetworkPermissions | None = None
+
+    @classmethod
+    def from_request(cls, requested: RequestPermissionProfile) -> Self:
+        """Grant all that was asked for."""
+        return cls(file_system=requested.file_system, network=requested.network)
+
+
+class PermissionsRequestApprovalResponse(CodexBaseModel):
+    """Response for item/permissions/requestApproval server request."""
+
+    permissions: GrantedPermissionProfile
+    scope: PermissionGrantScope = "turn"
+    strict_auto_review: bool | None = None
+    """Review every later command of the turn first (only with scope ``turn``)."""
 
 
 class ToolRequestUserInputResponse(CodexBaseModel):
@@ -56,7 +83,7 @@ class McpServerElicitationResponse(CodexBaseModel):
 
     action: ElicitationAction
     content: Any | None = None
-    meta: Any | None = None
+    meta: Any | None = Field(default=None, alias="_meta")
     """Optional metadata to include in the response.
 
     For MCP tool approval responses, this can contain:

@@ -24,15 +24,15 @@ def test_the_callers_config_is_not_modified() -> None:
 
 
 def test_explicit_feature_values_in_the_config_win_over_the_defaults() -> None:
-    merged = merge_config({"features": {"codex_hooks": False}}, None, None)
+    merged = merge_config({"features": {"hooks": False}}, None, None)
     assert merged is not None
-    assert merged["features"]["codex_hooks"] is False
+    assert merged["features"]["hooks"] is False
     assert merged["features"]["realtime_conversation"] is True
 
 
 def test_defaults_without_a_config() -> None:
     assert merge_config(None, None, None) == {
-        "features": {"codex_hooks": True, "realtime_conversation": True}
+        "features": {"hooks": True, "realtime_conversation": True}
     }
 
 
