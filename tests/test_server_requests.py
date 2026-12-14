@@ -203,3 +203,20 @@ async def test_dynamic_tool_call_request(monkeypatch: pytest.MonkeyPatch) -> Non
     }
     result = await _ask(client, "item/tool/call", request, monkeypatch)
     assert result == {"contentItems": [], "success": False}
+
+
+async def test_an_answer_to_something_else_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Handlers written before a kind of request existed can't approve it by accident."""
+
+    async def approve(params: Any) -> ServerRequestResponse:
+        return FileChangeRequestApprovalResponse(decision="accept")
+
+    client = CodexClient(on_approval=approve)
+    sent: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    monkeypatch.setattr(client.dispatch._transport, "send", send)
+    await client._handle_server_request("item/permissions/requestApproval", 1, PERMISSIONS)
+    assert [m["error"]["code"] for m in sent] == [-32603]

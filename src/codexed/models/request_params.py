@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Required, TypedDict
 
 from pydantic import (
+    ConfigDict,
     Discriminator,
     Field,
     TypeAdapter,
@@ -9,7 +10,7 @@ from pydantic import (
     field_validator,
 )
 
-from codexed.models.base import CodexBaseModel
+from codexed.models.base import IS_DEV, CodexBaseModel
 from codexed.models.misc import (
     CommandApprovalDecision,
     ExecPolicyAmendment,
@@ -104,6 +105,16 @@ class FileChangeRequestApprovalParams(CodexBaseModel):
     grant_root: str | None = None
 
 
+class RequestedPermissions(RequestPermissionProfile):
+    """Permissions Codex asks for.
+
+    The schema closes this object, but a newer Codex may ask for more kinds of permissions:
+    those are ignored (so never granted) instead of making the request unanswerable.
+    """
+
+    model_config = ConfigDict(extra="forbid" if IS_DEV else "ignore")
+
+
 class PermissionsRequestApprovalParams(CodexBaseModel):
     """Parameters for item/permissions/requestApproval server request.
 
@@ -118,7 +129,7 @@ class PermissionsRequestApprovalParams(CodexBaseModel):
     cwd: str
     environment_id: str | None = None
     reason: str | None = None
-    permissions: RequestPermissionProfile
+    permissions: RequestedPermissions
 
 
 class ToolRequestUserInputParams(CodexBaseModel):

@@ -5,7 +5,7 @@ import re
 from typing import Any, Literal
 
 from mcp.types import BlobResourceContents, TextResourceContents
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 ResourceContents = TextResourceContents | BlobResourceContents
@@ -31,9 +31,9 @@ class _McpServer(BaseModel):
     """The only tools to offer from this server (None: all)."""
     disabled_tools: list[str] | None = None
     """Tools not to offer from this server (taken out of ``enabled_tools`` too)."""
-    startup_timeout_sec: float | None = None
+    startup_timeout_sec: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     """How long the server may take to start and list its tools."""
-    tool_timeout_sec: float | None = None
+    tool_timeout_sec: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     """How long a tool call may take."""
 
     def to_config_toml(self, name: str) -> str:

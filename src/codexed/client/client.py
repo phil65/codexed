@@ -1206,13 +1206,20 @@ class CodexClient:
             await self.dispatch.send_error(request_id, -32603, f"No handler for: {method}")
             return
 
-        params_type, _ = type_entry
+        params_type, response_type = type_entry
         try:
             if isinstance(params_type, TypeAdapter):
                 parsed_params = params_type.validate_python(params)
             else:
                 parsed_params = params_type.model_validate(params)
             response_model = await handler(parsed_params)
+            if not isinstance(response_model, response_type):
+                # E.g. a handler that doesn't know this kind of request: Codex couldn't
+                # read the answer, and the caller would never learn why
+                msg = (
+                    f"{type(response_model).__name__} is no answer (want {response_type.__name__})"
+                )
+                raise TypeError(msg)  # noqa: TRY301
             result = response_model.model_dump(by_alias=True, exclude_none=True)
             await self.dispatch.send_response(request_id, result)
         except Exception:

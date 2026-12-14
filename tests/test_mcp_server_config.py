@@ -2,6 +2,9 @@
 
 import tomllib
 
+from pydantic import ValidationError
+import pytest
+
 from codexed.helpers import merge_config
 from codexed.models import HttpMcpServer, StdioMcpServer
 
@@ -53,3 +56,9 @@ def test_values_are_escaped_for_toml() -> None:
     server = StdioMcpServer(command=r"C:\tools\srv.exe", args=['a "b"'], env=env)
     parsed = tomllib.loads(server.to_config_toml("a").replace("mcp_servers.a=", "a="))["a"]
     assert parsed == {"command": r"C:\tools\srv.exe", "args": ['a "b"'], "env": env}
+
+
+@pytest.mark.parametrize("timeout", [float("inf"), float("nan"), 0, -1])
+def test_timeouts_codex_would_not_take(timeout: float) -> None:
+    with pytest.raises(ValidationError):
+        StdioMcpServer(command="srv", tool_timeout_sec=timeout)
