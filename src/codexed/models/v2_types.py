@@ -3,6 +3,8 @@
 
 """Scalar and literal types of the Codex app-server protocol."""
 
+from __future__ import annotations
+
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
@@ -12,7 +14,6 @@ type AbsolutePathBuf = str
 """A path that is guaranteed to be absolute and normalized (though it is not guaranteed to be canonicalized or exist on the filesystem).
 
 IMPORTANT: When deserializing an `AbsolutePathBuf`, a base path must be set using [AbsolutePathBufGuard::new]. If no base path is set, the deserialization will fail unless the path being deserialized is already absolute."""
-
 
 type PlanType = Literal[
     "free",
@@ -40,12 +41,9 @@ type PlanType = Literal[
     "unknown",
 ]
 
-
 type DesktopOnboardingEntrypoint = Literal["life_sciences"]
 
-
 type SpendControlUnit = Literal["credit", "usd"]
-
 
 type RateLimitReachedType = Literal[
     "rate_limit_reached",
@@ -55,16 +53,12 @@ type RateLimitReachedType = Literal[
     "workspace_member_usage_limit_reached",
 ]
 
-
 type AccountRoutingOverride = Literal["NO_CONSTRAINT", "us", "us_cr"]
 """Backend routing policy. Wire values match the accounts/check contract."""
 
-
 type AccountSessionWorkspaceKind = Literal["personal", "workspace"]
 
-
 type AccountUpdateReason = Literal["workspaceRoutingReady", "unknown"]
-
 
 type AuthMode = Literal[
     "apikey",
@@ -89,50 +83,35 @@ type AuthMode = Literal[
 - `bedrockApiKey`: Amazon Bedrock bearer token managed by Codex.
 - `bedrockAccessKeys`: Amazon Bedrock AWS access keys managed by Codex."""
 
-
 type AccountVoiceSettingsWriteResponse = dict[str, Any]
-
 
 type AddCreditsNudgeCreditType = Literal["credits", "usage_limit"]
 
-
 type AddCreditsNudgeEmailStatus = Literal["sent", "cooldown_active"]
-
 
 type AdditionalContextKind = Literal["untrusted", "application"]
 
-
 type FileSystemAccessMode = Literal["read", "write", "deny"]
-
 
 type LegacyAppPathString = str
 
-
 type AgentMessageDelivery = Literal["async"]
-
 
 type HelplineSubject = Literal["answer", "prompt"]
 
-
 type TrustedContacts = Literal["check", "skip"]
-
 
 type AgentPath = str
 
-
 type AllowDenyRequirement = Literal["allow", "deny"]
-
 
 type ApprovalsReviewer = Literal["user", "auto_review", "guardian_subagent"]
 """Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility."""
 
-
 type AppToolApproval = Literal["auto", "prompt", "writes", "approve"]
-
 
 type AppLinksConfig = dict[str, Any]
 """Account settings for a single app."""
-
 
 type ToolExposureSurface = Literal["code_mode", "deferred", "direct"]
 """A model-facing surface on which a tool can be exposed.
@@ -141,15 +120,11 @@ type ToolExposureSurface = Literal["code_mode", "deferred", "direct"]
 - `deferred`: Tools discovered later through tool search.
 - `direct`: Tools present in the model's initial tool list."""
 
-
 type AppToolsConfig = dict[str, Any]
-
 
 type AppTemplateUnavailableReason = Literal["NOT_CONFIGURED_FOR_WORKSPACE", "NO_ACTIVE_WORKSPACE"]
 
-
 type NetworkDomainPermission = Literal["allow", "deny"]
-
 
 type AutoCompactTokenLimitScope = Literal["total", "body_after_prefix"]
 """Selects which part of the active context is charged against `model_auto_compact_token_limit`.
@@ -157,65 +132,45 @@ type AutoCompactTokenLimitScope = Literal["total", "body_after_prefix"]
 - `total`: Count the full active context against the limit.
 - `body_after_prefix`: Count sampled output and later growth after the carried window prefix."""
 
-
 type AutoReviewDecisionSource = Literal["agent"]
 """[UNSTABLE] Source that produced a terminal approval auto-review decision."""
 
-
 type AutomationDeleteStatus = Literal["deleted", "not_found"]
-
 
 type AutomationKind = Literal["cron", "heartbeat"]
 
-
 type AwsCredentialType = Literal["accessKeys", "bedrockApiKey"]
-
 
 type BedrockCheckGovCloudRequirementsParams = dict[str, Any]
 
-
 type BedrockDiscoverParams = dict[str, Any]
-
 
 type BedrockProviderId = Literal["amazon-bedrock", "amazon-bedrock-runtime"]
 
-
 type BedrockSetupResponse = dict[str, Any]
-
 
 type BrowserUseAccessApprovalLifetime = Literal["turn", "thread"]
 
-
 type CancelLoginAccountStatus = Literal["canceled", "notFound"]
-
 
 type CliAuthCredentialsStoreMode = Literal["file", "keyring", "auto", "ephemeral"]
 
-
 type RequestId = str | int
-
 
 type ServerDiagnosticsParams = dict[str, Any]
 
-
 type ThreadHistoryMode = Literal["legacy", "paginated"]
-
 
 type Personality = Literal["none", "friendly", "pragmatic"]
 """Deprecated: `friendly` and `pragmatic` no longer select a style."""
 
-
 type SandboxMode = Literal["read-only", "workspace-write", "danger-full-access"]
-
 
 type ThreadStartSource = Literal["startup", "clear"]
 
-
 type ThreadSource = str
 
-
 type ImageDetail = Literal["auto", "low", "high", "original"]
-
 
 type MessagePhase = Literal["commentary", "partial_answer", "final_answer"]
 """Classifies assistant text as commentary, a partial answer, or a terminal answer.
@@ -228,53 +183,40 @@ Providers do not emit this consistently, so callers must treat `None` as "phase 
 - `partial_answer`: Stable answer text that may be followed by more assistant output or tools.
 - `final_answer`: The assistant's declared terminal answer text for the current turn."""
 
-
 type LocalShellStatus = Literal["completed", "in_progress", "incomplete"]
-
 
 type ReasoningEffort = Annotated[str, Field(min_length=1)]
 """A non-empty reasoning effort value advertised by the model."""
-
 
 type TurnItemsView = Literal["notLoaded", "summary", "full"]
 """- `notLoaded`: `items` was not loaded for this turn. The field is intentionally empty.
 - `summary`: `items` contains only a display summary for this turn.
 - `full`: `items` contains every ThreadItem available from persisted app-server history for this turn."""
 
-
 type SortDirection = Literal["asc", "desc"]
-
 
 type ThreadGoalMutationOrigin = Literal["user", "automatic"]
 """Distinguishes explicit user actions from automatic goal lifecycle mutations."""
-
 
 type ThreadGoalStatus = Literal[
     "active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"
 ]
 
-
 type ModeKind = Literal["plan", "default"]
 """Initial collaboration mode to use when the TUI starts."""
 
-
 type NetworkAccess = Literal["restricted", "enabled"]
-
 
 type ReasoningSummary = Literal["auto", "concise", "detailed", "none"]
 """A summary of the reasoning performed by the model. This can be useful for debugging and understanding the model's reasoning process. See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#reasoning-summaries
 
 - `none`: Option to disable reasoning summaries."""
 
-
 type ThreadMemoryMode = Literal["enabled", "disabled"]
-
 
 type ThreadListCwdFilter = str | list[str]
 
-
 type ThreadSortKey = Literal["created_at", "updated_at", "recency_at", "section_position"]
-
 
 type ThreadSourceKind = Literal[
     "cli",
@@ -289,95 +231,67 @@ type ThreadSourceKind = Literal[
     "unknown",
 ]
 
-
 type ProjectSortKey = Literal["position", "recencyAt"]
 
-
 type ThreadSearchSortKey = Literal["created_at", "updated_at", "recency_at"]
-
 
 type PluginListMarketplaceKind = Literal[
     "local", "vertical", "workspace-directory", "shared-with-me", "created-by-me-remote"
 ]
 
-
 type PluginSearchScope = Literal["global", "workspace", "personal"]
-
 
 type PluginShareDiscoverability = Literal["LISTED", "UNLISTED", "PRIVATE"]
 
-
 type PluginSharePrincipalType = Literal["user", "group", "workspace"]
-
 
 type PluginShareTargetRole = Literal["reader", "editor"]
 
-
 type PluginShareUpdateDiscoverability = Literal["UNLISTED", "PRIVATE", "LISTED"]
 
-
 type PluginShareListParams = dict[str, Any]
-
 
 type CyberAccessProgram = Literal["standard", "daybreakBlue", "daybreakRed"]
 """Requested cyber treatment for an OpenAI model turn. Authorization and model-tier restrictions remain server-owned."""
 
-
 type FunctionCallOutputKind = Literal["toolResult", "delegation", "automation"]
 """How the sender classifies a tool output for display. This grants no authority."""
 
-
 type CodexResponseHandoffMode = Literal["thinking", "commentary", "bemTags"]
-
 
 type ConversationTextRole = Literal["user", "developer", "assistant"]
 
-
 type RealtimeOutputModality = Literal["text", "audio"]
 
-
 type RealtimeConversationVersion = Literal["v1", "v2", "v3"]
-
 
 type ThreadRealtimeOrder = Literal["observedAt", "position"]
 """- `observedAt`: Sort by canonical observation time, then committed position.
 - `position`: Sort by committed position, including events sealed after older snapshots."""
 
-
 type ThreadRealtimeListVoicesParams = dict[str, Any]
 """EXPERIMENTAL - list voices supported by thread realtime."""
 
-
 type ReviewDelivery = Literal["inline"]
-
 
 type ModelProviderListParams = dict[str, Any]
 
-
 type GcpProviderId = Literal["gcp"]
-
 
 type ModelProviderCapabilitiesReadParams = dict[str, Any]
 
-
 type RemoteControlClientsListOrder = Literal["asc", "desc"]
-
 
 type CollaborationModeListParams = dict[str, Any]
 """EXPERIMENTAL - list collaboration mode presets."""
 
-
 type McpServerOauthClientRegistration = Literal["auto", "cimd", "dcr"]
-
 
 type McpServerStatusDetail = Literal["full", "toolsAndAuthOnly"]
 
-
 type WindowsSandboxSetupMode = Literal["elevated", "unelevated"]
 
-
 type LoginAppBrand = Literal["codex", "chatgpt"]
-
 
 type ExternalAgentConfigMigrationItemType = Literal[
     "AGENTS_MD",
@@ -392,17 +306,13 @@ type ExternalAgentConfigMigrationItemType = Literal[
     "SESSIONS",
 ]
 
-
 type MergeStrategy = Literal["replace", "upsert"]
 
-
 type NonSteerableTurnKind = Literal["review", "compact"]
-
 
 type CollabAgentStatus = Literal[
     "pendingInit", "running", "interrupted", "completed", "errored", "shutdown", "notFound"
 ]
-
 
 type CollabAgentTool = Literal[
     "spawnAgent",
@@ -416,9 +326,7 @@ type CollabAgentTool = Literal[
     "listAgents",
 ]
 
-
 type CollabAgentToolCallStatus = Literal["inProgress", "completed", "failed", "interrupted"]
-
 
 type CommandExecOutputStream = Literal["stdout", "stderr"]
 """Stream label for `command/exec/outputDelta` notifications.
@@ -426,61 +334,44 @@ type CommandExecOutputStream = Literal["stdout", "stderr"]
 - `stdout`: stdout stream. PTY mode multiplexes terminal output here.
 - `stderr`: stderr stream."""
 
-
 type CommandExecResizeResponse = dict[str, Any]
 """Empty success response for `command/exec/resize`."""
-
 
 type CommandExecTerminateResponse = dict[str, Any]
 """Empty success response for `command/exec/terminate`."""
 
-
 type CommandExecWriteResponse = dict[str, Any]
 """Empty success response for `command/exec/write`."""
-
 
 type CommandExecutionSource = Literal[
     "agent", "userShell", "unifiedExecStartup", "unifiedExecInteraction"
 ]
 
-
 type CommandExecutionStatus = Literal["inProgress", "completed", "failed", "declined"]
-
 
 type ForcedChatgptWorkspaceIds = str | list[str]
 """Backward-compatible API shape for ChatGPT workspace login restrictions."""
 
-
 type ForcedLoginMethod = Literal["chatgpt", "api"]
-
 
 type Verbosity = Literal["low", "medium", "high"]
 """Controls output length/detail on GPT-5 models via the Responses API. Serialized with lowercase values to match the OpenAI API."""
 
-
 type WebSearchContextSize = Literal["low", "medium", "high"]
-
 
 type WebSearchMode = Literal["disabled", "cached", "indexed", "live"]
 
-
 type WindowsSandboxImplementation = Literal["elevated", "unelevated", "mxc"]
-
 
 type ResidencyRequirement = Literal["us"]
 
-
 type ConfiguredHookFailurePolicy = Literal["continue", "block"]
-
 
 type NetworkUnixSocketPermission = Literal["allow", "deny"]
 
-
 type OtelHttpProtocol = Literal["binary", "json"]
 
-
 type WriteStatus = Literal["ok", "okOverridden"]
-
 
 type ConsumeAccountRateLimitResetCreditOutcome = Literal[
     "reset", "nothingToReset", "noCredit", "alreadyRedeemed"
@@ -490,24 +381,18 @@ type ConsumeAccountRateLimitResetCreditOutcome = Literal[
 - `noCredit`: The account has no earned reset credits available.
 - `alreadyRedeemed`: The same idempotency key already completed a reset successfully."""
 
-
 type DaybreakAvailability = Literal[
     "available", "enrollmentRequired", "unavailableForModel", "default"
 ]
 """Server-resolved Daybreak availability for this caller and model."""
 
-
 type DismissOrganizationMessageResponse = dict[str, Any]
-
 
 type DynamicToolCallStatus = Literal["inProgress", "completed", "failed"]
 
-
 type EnvironmentAddResponse = dict[str, Any]
 
-
 type PathUri = str
-
 
 type EnvironmentStatusKind = Literal["ready", "pending", "disconnected", "unknown"]
 """Current status observed by app-server without starting or recovering an environment.
@@ -519,7 +404,6 @@ For a currently ready remote environment, app-server asks the existing exec-serv
 - `disconnected`: A connection attempt, prior connection, or fail-fast `environment/status` probe observed a failure. This does not promise the failure is terminal: later normal environment use may recover it. This call does not trigger recovery; `error` contains the observed reason.
 - `unknown`: The requested environment id is not configured in app-server."""
 
-
 type ExperimentalFeatureStage = Literal[
     "beta", "underDevelopment", "stable", "deprecated", "removed"
 ]
@@ -529,80 +413,58 @@ type ExperimentalFeatureStage = Literal[
 - `deprecated`: Feature is deprecated and should be avoided.
 - `removed`: Feature flag is retained only for backwards compatibility."""
 
-
 type ExternalAgentDetectedConnectorSource = Literal["remoteMcpServersConfig", "sessionToolUse"]
 
-
 type ExternalAgentImportedConnectorSource = Literal["remoteMcpServersConfig"]
-
 
 type FsCopyResponse = dict[str, Any]
 """Successful response for `fs/copy`."""
 
-
 type FsCreateDirectoryResponse = dict[str, Any]
 """Successful response for `fs/createDirectory`."""
-
 
 type FsRemoveResponse = dict[str, Any]
 """Successful response for `fs/remove`."""
 
-
 type FsUnwatchResponse = dict[str, Any]
 """Successful response for `fs/unwatch`."""
-
 
 type FsWriteFileResponse = dict[str, Any]
 """Successful response for `fs/writeFile`."""
 
-
 type FuzzyFileSearchMatchType = Literal["file", "directory"]
-
 
 type GatewayOAuthCancelResponse = dict[str, Any]
 
-
 type GatewayOAuthStatus = Literal["notReady", "started", "succeeded", "failed"]
-
 
 type GcpSetupResponse = dict[str, Any]
 
-
 type RateLimitResetType = Literal["codexRateLimits", "unknown"]
-
 
 type RateLimitResetCreditStatus = Literal["available", "redeeming", "redeemed", "unknown"]
 
-
 type WorkspaceMessageType = Literal["headline", "announcement", "unknown"]
-
 
 type GuardianRiskLevel = Literal["low", "medium", "high", "critical"]
 """[UNSTABLE] Risk level assigned by approval auto-review."""
-
 
 type GuardianApprovalReviewStatus = Literal[
     "inProgress", "approved", "denied", "timedOut", "aborted"
 ]
 """[UNSTABLE] Lifecycle state for an approval auto-review."""
 
-
 type GuardianUserAuthorization = Literal["unknown", "low", "medium", "high"]
 """[UNSTABLE] Authorization level assigned by approval auto-review."""
 
-
 type GuardianCommandSource = Literal["shell", "unifiedExec"]
 
-
 type NetworkApprovalProtocol = Literal["http", "https", "socks5Tcp", "socks5Udp"]
-
 
 type GuardianAssessmentOutcome = Literal["allow", "deny"]
 """Final allow/deny outcome returned by the guardian reviewer."""
 
-
 type HookOutputEntryKind = Literal["warning", "stop", "feedback", "context", "error"]
-
 
 type HookEventName = Literal[
     "preModelRequest",
@@ -621,15 +483,11 @@ type HookEventName = Literal[
     "interrupt",
 ]
 
-
 type HookExecutionMode = Literal["sync", "async"]
-
 
 type HookHandlerType = Literal["command", "mcpTool", "prompt", "agent"]
 
-
 type HookScope = Literal["thread", "turn"]
-
 
 type HookSource = Literal[
     "system",
@@ -645,12 +503,9 @@ type HookSource = Literal[
     "unknown",
 ]
 
-
 type HookRunStatus = Literal["running", "completed", "failed", "blocked", "stopped"]
 
-
 type HookTrustStatus = Literal["managed", "untrusted", "trusted", "modified"]
-
 
 type InputModality = Literal["text", "image", "audio"]
 """Canonical user-input modality tags advertised by a model.
@@ -659,21 +514,15 @@ type InputModality = Literal["text", "image", "audio"]
 - `image`: Image attachments included in user turns.
 - `audio`: Audio attachments included in user turns."""
 
-
 type PatchApplyStatus = Literal["inProgress", "completed", "failed", "declined"]
-
 
 type McpAppDisplayMode = Literal["inline", "fullscreen"]
 
-
 type McpToolCallStatus = Literal["inProgress", "completed", "failed"]
-
 
 type SubAgentActivityKind = Literal["started", "interacted", "interrupted", "completed"]
 
-
 type McpAuthStatus = Literal["unknown", "unsupported", "notLoggedIn", "bearerToken", "oAuth"]
-
 
 type McpServerConnectionStatus = Literal[
     "notStarted",
@@ -685,71 +534,50 @@ type McpServerConnectionStatus = Literal[
     "disabled",
 ]
 
-
 type LogoutAccountResponse = dict[str, Any]
-
 
 type McpServerEventStreamStartResponse = dict[str, Any]
 
-
 type McpServerEventStreamStopResponse = dict[str, Any]
-
 
 type McpServerRefreshResponse = dict[str, Any]
 
-
 type McpServerStartupFailureReason = Literal["reauthenticationRequired"]
-
 
 type McpServerStartupState = Literal["starting", "ready", "failed", "cancelled"]
 
-
 type MemoryResetResponse = dict[str, Any]
-
 
 type MultiAgentVersion = Literal["disabled", "v1", "v2"]
 """Multi-agent runtime supported by a model."""
 
-
 type ModelRerouteReason = Literal["highRiskCyberActivity"]
-
 
 type ModelVerification = Literal["trustedAccessForCyber"]
 
-
 type PluginAuthPolicy = Literal["ON_INSTALL", "ON_USE"]
-
 
 type PluginAvailability = Literal["DISABLED_BY_ADMIN", "AVAILABLE"]
 """- `AVAILABLE`: Plugin-service currently sends `"ENABLED"` for available remote plugins. Codex app-server exposes `"AVAILABLE"` in its API; the alias keeps decoding compatible with that upstream response."""
 
-
 type ScheduledTaskWeekday = Literal["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
-
 
 type PluginDisabledReason = Literal[
     "disabled_by_admin", "plan_not_eligible", "required_app_unavailable", "unknown"
 ]
 
-
 type PluginInstallPolicy = Literal["NOT_AVAILABLE", "AVAILABLE", "INSTALLED_BY_DEFAULT"]
-
 
 type PluginInstallPolicySource = Literal["WORKSPACE_SETTING", "IMPLICIT_CANONICAL_APP"]
 
-
 type PluginSharePrincipalRole = Literal["reader", "editor", "owner"]
-
 
 type PluginShareDeleteResponse = dict[str, Any]
 
-
 type PluginUninstallResponse = dict[str, Any]
-
 
 type ProcessKillResponse = dict[str, Any]
 """Empty success response for `process/kill`."""
-
 
 type ProcessOutputStream = Literal["stdout", "stderr"]
 """Stream label for `process/outputDelta` notifications.
@@ -757,27 +585,20 @@ type ProcessOutputStream = Literal["stdout", "stderr"]
 - `stdout`: stdout stream. PTY mode multiplexes terminal output here.
 - `stderr`: stderr stream."""
 
-
 type ProcessResizePtyResponse = dict[str, Any]
 """Empty success response for `process/resizePty`."""
-
 
 type ProcessSpawnResponse = dict[str, Any]
 """Successful response for `process/spawn`."""
 
-
 type ProcessWriteStdinResponse = dict[str, Any]
 """Empty success response for `process/writeStdin`."""
 
-
 type ProjectChangeType = Literal["created", "updated", "deleted"]
-
 
 type ProjectDeleteResponse = dict[str, Any]
 
-
 type ProjectMoveResponse = dict[str, Any]
-
 
 type RealtimeVoice = Literal[
     "alloy",
@@ -817,430 +638,134 @@ type RealtimeVoice = Literal[
     "viola",
 ]
 
-
 type RemoteControlClientsRevokeResponse = dict[str, Any]
-
 
 type RemoteControlConnectionStatus = Literal["disabled", "connecting", "connected", "errored"]
 
-
 type TurnStatus = Literal["completed", "interrupted", "failed", "inProgress"]
-
 
 type RolloutCompressResponse = dict[str, Any]
 """Acknowledges the compression trigger, not completion. Existing maintenance locks and cooldowns can cause the background pass to skip without doing work."""
 
-
 type ThreadExtra = dict[str, Any]
 """Extra app-server data for a thread."""
 
-
 type ThreadId = str
 
-
 type ThreadActiveFlag = Literal["waitingOnApproval", "waitingOnUserInput"]
-
 
 type SkillsChangedNotification = dict[str, Any]
 """Notification emitted when watched local skill files change.
 
 Treat this as an invalidation signal and re-run `skills/list` with the client's current parameters when refreshed skill metadata is needed."""
 
-
 type ThreadAttachmentOperation = Literal["created", "deleted"]
 """The persisted attachment change represented by a notification."""
 
-
 type TurnPlanStepStatus = Literal["pending", "inProgress", "completed"]
-
 
 type ThreadRealtimeTranscriptRole = Literal["user", "assistant"]
 
-
 type ThreadRealtimeSessionOutcome = Literal["ended", "failed"]
-
 
 type ThreadRealtimeHandoffMode = Literal["start", "steer"]
 
-
 type ThreadRealtimeSessionInputReason = Literal["chunk", "sessionEnd"]
-
 
 type SiteMcpConnection = dict[str, Any]
 """Presence alone matters. Connection details stay on the source item."""
 
-
 type SkillScope = Literal["user", "repo", "system", "admin"]
-
 
 type SkillsExtraRootsSetResponse = dict[str, Any]
 
-
 type ThreadApproveGuardianDeniedActionResponse = dict[str, Any]
 
-
 type ThreadArchiveResponse = dict[str, Any]
-
 
 type ThreadAttachmentAddOutcome = Literal["created", "existing"]
 """Result of attempting to associate an attachment with a thread."""
 
-
 type ThreadAttachmentRemoveResponse = dict[str, Any]
 """Successful deletion does not return additional attachment data."""
 
-
 type ThreadBackgroundTerminalsCleanResponse = dict[str, Any]
-
 
 type ThreadCompactStartResponse = dict[str, Any]
 
-
 type ThreadDeleteResponse = dict[str, Any]
-
 
 type ThreadEnvironmentAttachResponse = dict[str, Any]
 
-
 type ThreadInjectItemsResponse = dict[str, Any]
-
 
 type ThreadTurnMetadataResourceActivity = Literal["read", "created", "updated"]
 
-
 type WebMcpCallKind = Literal["listTools", "invokeTool"]
-
 
 type ThreadMemoryModeSetResponse = dict[str, Any]
 
-
 type ThreadPredictionRequestResponse = dict[str, Any]
 
-
 type ThreadQueueReorderResponse = dict[str, Any]
-
 
 type ThreadRealtimeAppendAudioResponse = dict[str, Any]
 """EXPERIMENTAL - response for appending realtime audio input."""
 
-
 type ThreadRealtimeAppendSpeechResponse = dict[str, Any]
 """EXPERIMENTAL - response for appending realtime speech."""
-
 
 type ThreadRealtimeAppendTextResponse = dict[str, Any]
 """EXPERIMENTAL - response for appending realtime text input."""
 
-
 type ThreadRealtimeCoverage = Literal["unsupported", "pending", "ready"]
-
 
 type ThreadRealtimeStartResponse = dict[str, Any]
 """EXPERIMENTAL - response for starting thread realtime."""
 
-
 type ThreadRealtimeStopResponse = dict[str, Any]
 """EXPERIMENTAL - response for stopping thread realtime."""
 
-
 type ThreadSampleCancelResponse = dict[str, Any]
 
-
 type ThreadSearchCancelResponse = dict[str, Any]
-
 
 type ThreadSectionDeleteResponse = dict[str, Any]
 """Successful deletion does not return additional section data."""
 
-
 type ThreadSectionMoveResponse = dict[str, Any]
-
 
 type ThreadSetNameResponse = dict[str, Any]
 
-
 type ThreadSettingsUpdateResponse = dict[str, Any]
-
 
 type ThreadShellCommandResponse = dict[str, Any]
 
-
 type ThreadUnsubscribeStatus = Literal["notLoaded", "notSubscribed", "unsubscribed"]
 
-
 type TurnInterruptResponse = dict[str, Any]
-
 
 type TurnSettingsUpdateStatus = Literal["applied", "targetUnavailable"]
 """- `applied`: Published for subsequent captures, even if the values were unchanged. Already captured steps are unchanged; a later inference is not guaranteed.
 - `targetUnavailable`: No matching live task remained available for publication."""
 
-
 type UserVerificationBiometricType = Literal["fingerprint"]
-
 
 type UserVerificationCancelResponse = dict[str, Any]
 """Acknowledges the cancellation signal; native work may still be finishing. Unknown or finished requests are a no-op, and completed effects are not rolled back."""
 
-
 type UserVerificationCancellationReason = Literal["userCancelled", "interrupted"]
-
 
 type UserVerificationDeleteResponse = dict[str, Any]
 
-
 type UserVerificationInvalidRequestReason = Literal["invalidParams"]
-
 
 type UserVerificationUnavailableReason = Literal[
     "credentialMissing", "biometricsUnavailable", "providerUnavailable"
 ]
 
-
 type UserVerificationFailureReason = Literal[
     "authenticationFailed", "timeout", "providerError", "serviceError"
 ]
 
-
 type WindowsSandboxReadiness = Literal["ready", "notConfigured", "updateRequired"]
-
-
-__all__ = [
-    "AbsolutePathBuf",
-    "AccountRoutingOverride",
-    "AccountSessionWorkspaceKind",
-    "AccountUpdateReason",
-    "AccountVoiceSettingsWriteResponse",
-    "AddCreditsNudgeCreditType",
-    "AddCreditsNudgeEmailStatus",
-    "AdditionalContextKind",
-    "AgentMessageDelivery",
-    "AgentPath",
-    "AllowDenyRequirement",
-    "AppLinksConfig",
-    "AppTemplateUnavailableReason",
-    "AppToolApproval",
-    "AppToolsConfig",
-    "ApprovalsReviewer",
-    "AuthMode",
-    "AutoCompactTokenLimitScope",
-    "AutoReviewDecisionSource",
-    "AutomationDeleteStatus",
-    "AutomationKind",
-    "AwsCredentialType",
-    "BedrockCheckGovCloudRequirementsParams",
-    "BedrockDiscoverParams",
-    "BedrockProviderId",
-    "BedrockSetupResponse",
-    "BrowserUseAccessApprovalLifetime",
-    "CancelLoginAccountStatus",
-    "CliAuthCredentialsStoreMode",
-    "CodexResponseHandoffMode",
-    "CollabAgentStatus",
-    "CollabAgentTool",
-    "CollabAgentToolCallStatus",
-    "CollaborationModeListParams",
-    "CommandExecOutputStream",
-    "CommandExecResizeResponse",
-    "CommandExecTerminateResponse",
-    "CommandExecWriteResponse",
-    "CommandExecutionSource",
-    "CommandExecutionStatus",
-    "ConfiguredHookFailurePolicy",
-    "ConsumeAccountRateLimitResetCreditOutcome",
-    "ConversationTextRole",
-    "CyberAccessProgram",
-    "DaybreakAvailability",
-    "DesktopOnboardingEntrypoint",
-    "DismissOrganizationMessageResponse",
-    "DynamicToolCallStatus",
-    "EnvironmentAddResponse",
-    "EnvironmentStatusKind",
-    "ExperimentalFeatureStage",
-    "ExternalAgentConfigMigrationItemType",
-    "ExternalAgentDetectedConnectorSource",
-    "ExternalAgentImportedConnectorSource",
-    "FileSystemAccessMode",
-    "ForcedChatgptWorkspaceIds",
-    "ForcedLoginMethod",
-    "FsCopyResponse",
-    "FsCreateDirectoryResponse",
-    "FsRemoveResponse",
-    "FsUnwatchResponse",
-    "FsWriteFileResponse",
-    "FunctionCallOutputKind",
-    "FuzzyFileSearchMatchType",
-    "GatewayOAuthCancelResponse",
-    "GatewayOAuthStatus",
-    "GcpProviderId",
-    "GcpSetupResponse",
-    "GuardianApprovalReviewStatus",
-    "GuardianAssessmentOutcome",
-    "GuardianCommandSource",
-    "GuardianRiskLevel",
-    "GuardianUserAuthorization",
-    "HelplineSubject",
-    "HookEventName",
-    "HookExecutionMode",
-    "HookHandlerType",
-    "HookOutputEntryKind",
-    "HookRunStatus",
-    "HookScope",
-    "HookSource",
-    "HookTrustStatus",
-    "ImageDetail",
-    "InputModality",
-    "LegacyAppPathString",
-    "LocalShellStatus",
-    "LoginAppBrand",
-    "LogoutAccountResponse",
-    "McpAppDisplayMode",
-    "McpAuthStatus",
-    "McpServerConnectionStatus",
-    "McpServerEventStreamStartResponse",
-    "McpServerEventStreamStopResponse",
-    "McpServerOauthClientRegistration",
-    "McpServerRefreshResponse",
-    "McpServerStartupFailureReason",
-    "McpServerStartupState",
-    "McpServerStatusDetail",
-    "McpToolCallStatus",
-    "MemoryResetResponse",
-    "MergeStrategy",
-    "MessagePhase",
-    "ModeKind",
-    "ModelProviderCapabilitiesReadParams",
-    "ModelProviderListParams",
-    "ModelRerouteReason",
-    "ModelVerification",
-    "MultiAgentVersion",
-    "NetworkAccess",
-    "NetworkApprovalProtocol",
-    "NetworkDomainPermission",
-    "NetworkUnixSocketPermission",
-    "NonSteerableTurnKind",
-    "OtelHttpProtocol",
-    "PatchApplyStatus",
-    "PathUri",
-    "Personality",
-    "PlanType",
-    "PluginAuthPolicy",
-    "PluginAvailability",
-    "PluginDisabledReason",
-    "PluginInstallPolicy",
-    "PluginInstallPolicySource",
-    "PluginListMarketplaceKind",
-    "PluginSearchScope",
-    "PluginShareDeleteResponse",
-    "PluginShareDiscoverability",
-    "PluginShareListParams",
-    "PluginSharePrincipalRole",
-    "PluginSharePrincipalType",
-    "PluginShareTargetRole",
-    "PluginShareUpdateDiscoverability",
-    "PluginUninstallResponse",
-    "ProcessKillResponse",
-    "ProcessOutputStream",
-    "ProcessResizePtyResponse",
-    "ProcessSpawnResponse",
-    "ProcessWriteStdinResponse",
-    "ProjectChangeType",
-    "ProjectDeleteResponse",
-    "ProjectMoveResponse",
-    "ProjectSortKey",
-    "RateLimitReachedType",
-    "RateLimitResetCreditStatus",
-    "RateLimitResetType",
-    "RealtimeConversationVersion",
-    "RealtimeOutputModality",
-    "RealtimeVoice",
-    "ReasoningEffort",
-    "ReasoningSummary",
-    "RemoteControlClientsListOrder",
-    "RemoteControlClientsRevokeResponse",
-    "RemoteControlConnectionStatus",
-    "RequestId",
-    "ResidencyRequirement",
-    "ReviewDelivery",
-    "RolloutCompressResponse",
-    "SandboxMode",
-    "ScheduledTaskWeekday",
-    "ServerDiagnosticsParams",
-    "SiteMcpConnection",
-    "SkillScope",
-    "SkillsChangedNotification",
-    "SkillsExtraRootsSetResponse",
-    "SortDirection",
-    "SpendControlUnit",
-    "SubAgentActivityKind",
-    "ThreadActiveFlag",
-    "ThreadApproveGuardianDeniedActionResponse",
-    "ThreadArchiveResponse",
-    "ThreadAttachmentAddOutcome",
-    "ThreadAttachmentOperation",
-    "ThreadAttachmentRemoveResponse",
-    "ThreadBackgroundTerminalsCleanResponse",
-    "ThreadCompactStartResponse",
-    "ThreadDeleteResponse",
-    "ThreadEnvironmentAttachResponse",
-    "ThreadExtra",
-    "ThreadGoalMutationOrigin",
-    "ThreadGoalStatus",
-    "ThreadHistoryMode",
-    "ThreadId",
-    "ThreadInjectItemsResponse",
-    "ThreadListCwdFilter",
-    "ThreadMemoryMode",
-    "ThreadMemoryModeSetResponse",
-    "ThreadPredictionRequestResponse",
-    "ThreadQueueReorderResponse",
-    "ThreadRealtimeAppendAudioResponse",
-    "ThreadRealtimeAppendSpeechResponse",
-    "ThreadRealtimeAppendTextResponse",
-    "ThreadRealtimeCoverage",
-    "ThreadRealtimeHandoffMode",
-    "ThreadRealtimeListVoicesParams",
-    "ThreadRealtimeOrder",
-    "ThreadRealtimeSessionInputReason",
-    "ThreadRealtimeSessionOutcome",
-    "ThreadRealtimeStartResponse",
-    "ThreadRealtimeStopResponse",
-    "ThreadRealtimeTranscriptRole",
-    "ThreadSampleCancelResponse",
-    "ThreadSearchCancelResponse",
-    "ThreadSearchSortKey",
-    "ThreadSectionDeleteResponse",
-    "ThreadSectionMoveResponse",
-    "ThreadSetNameResponse",
-    "ThreadSettingsUpdateResponse",
-    "ThreadShellCommandResponse",
-    "ThreadSortKey",
-    "ThreadSource",
-    "ThreadSourceKind",
-    "ThreadStartSource",
-    "ThreadTurnMetadataResourceActivity",
-    "ThreadUnsubscribeStatus",
-    "ToolExposureSurface",
-    "TrustedContacts",
-    "TurnInterruptResponse",
-    "TurnItemsView",
-    "TurnPlanStepStatus",
-    "TurnSettingsUpdateStatus",
-    "TurnStatus",
-    "UserVerificationBiometricType",
-    "UserVerificationCancelResponse",
-    "UserVerificationCancellationReason",
-    "UserVerificationDeleteResponse",
-    "UserVerificationFailureReason",
-    "UserVerificationInvalidRequestReason",
-    "UserVerificationUnavailableReason",
-    "Verbosity",
-    "WebMcpCallKind",
-    "WebSearchContextSize",
-    "WebSearchMode",
-    "WindowsSandboxImplementation",
-    "WindowsSandboxReadiness",
-    "WindowsSandboxSetupMode",
-    "WorkspaceMessageType",
-    "WriteStatus",
-]

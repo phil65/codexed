@@ -61,14 +61,13 @@ websocket = ["websockets>=14.0"]
 dev = [
   "deptry",
   "devtools",
-  "oxmodel>=0.3.0",  # scripts/generate_codex_reference_models.py
+  "oxmodel>=0.4.0",  # scripts/generate_codex_reference_models.py
   "pyreadline3",
   "pytest",
   # Only add below (Copier)
   "pytest-asyncio>=1.5.0",
   "pytest-cov",
   "pytest-xdist",  # CI runs the tests in parallel (-n auto)
-  "schemez>=2.6.0",  # split_scalar_type_aliases (scripts/generate_codex_reference_models.py)
 ]
 benchmark = ["pyinstrument"]
 docs = [
