@@ -377,6 +377,10 @@ def post_process(
             content,
         )
 
+    # Newer datamodel-codegen versions end the file with one `X.model_rebuild()` per model.
+    # The models build on first use (`defer_build`); all of them at import takes 2.5 s more.
+    content = re.sub(r"^\w+\.model_rebuild\(\)\n", "", content, flags=re.MULTILINE).rstrip() + "\n"
+
     content = apply_snake_case_bases(content, snake_case_models)
     content = apply_underscore_aliases(content, underscore_properties)
 

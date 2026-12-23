@@ -110,6 +110,11 @@ class ThreadTurnsListResponse(TurnsPage):
     Its turns are codexed's ``Turn`` (the generated protocol has a class of its own).
     """
 
+    items_revision: str | None = None
+    """Opaque revision of the thread's stored items, on ``notLoaded`` pages and some
+    ``summary`` ones. Same before and after reading the items (and after a resume): the pages
+    read in between still hold."""
+
 
 class ThreadReadResponse(CodexBaseModel):
     """Response for thread/read request."""
@@ -137,8 +142,12 @@ class ThreadResponse(CodexBaseModel):
     initial_turns_page: TurnsPage | None = None
     """Only returned by thread/resume."""
     instruction_sources: list[str] | None = None
+    isolated_dynamic_tools: bool | None = None
+    """Only returned by thread/start: true if the thread has nothing but its dynamic tools."""
     items_backwards_cursor: str | None = None
     """Only returned by thread/resume."""
+    items_revision: str | None = None
+    """Only returned by thread/resume (see ``ThreadTurnsListResponse.items_revision``)."""
     multi_agent_mode: MultiAgentMode | None = None
     runtime_workspace_roots: list[str] | None = None
     turns_backwards_cursor: str | None = None

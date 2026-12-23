@@ -266,6 +266,7 @@ class CodexClient:
         session_start_source: ThreadStartSource | None = None,
         environments: list[TurnEnvironmentParams] | None = None,
         use_search_mcp: bool | None = None,
+        isolated_dynamic_tools: bool | None = None,
     ) -> Session:
         """Start a new conversation thread.
 
@@ -295,6 +296,11 @@ class CodexClient:
             environments: List of environment variables to set for the thread
             use_search_mcp: Web search through MCP (True) or the native web search (False);
                 omitted keeps the server's routing. Experimental upstream.
+            isolated_dynamic_tools: A fresh thread with nothing but the functions in
+                `dynamic_tools`: no local instructions, MCP or built-in tools. Codex requires
+                `ephemeral=True`, `environments=[]`, `base_instructions` and
+                `developer_instructions` with it. An older Codex ignores it: check
+                `session.response.isolated_dynamic_tools` first. Experimental upstream.
 
         Returns:
             Session wrapping the new thread
@@ -327,6 +333,7 @@ class CodexClient:
             session_start_source=session_start_source,
             environments=environments,
             use_search_mcp=use_search_mcp,
+            isolated_dynamic_tools=isolated_dynamic_tools,
         )
         result = await self.dispatch.send_request("thread/start", params)
         response = ThreadResponse.model_validate(result)
@@ -622,11 +629,11 @@ class CodexClient:
     ) -> ThreadMetadataListResponse:
         """A page of a stored thread's saved turn metadata (experimental upstream).
 
-        Compact facts (steers, attachments, web searches) of completed turns, newest turns
-        first. Summary turns from `thread_turns_list` carry their first page in
-        ``Turn.metadata``; continue it here with its turn ID and ``next_cursor``. Collect
-        ``unavailable_turn_ids`` across pages: those turns need their full items. Needs
-        local paginated history.
+        Compact facts (steers, attachments, web searches, file edits, commands, tool calls,
+        sub-agents) of completed turns, newest turns first. Summary turns from
+        `thread_turns_list` carry their first page in ``Turn.metadata``; continue it here with
+        its turn ID and ``next_cursor``. Collect ``unavailable_turn_ids`` across pages: those
+        turns need their full items. Needs local paginated history.
 
         Args:
             thread_id: ID of the thread
@@ -850,17 +857,21 @@ class CodexClient:
         *,
         include_layers: bool = False,
         cwd: str | None = None,
+        exclude_origins: bool | None = None,
     ) -> ConfigReadResponse:
         """Read configuration.
 
         Args:
             include_layers: Whether to include config layer details
             cwd: Optional working directory for project config resolution
+            exclude_origins: Leave `origins` empty (only the values are needed)
 
         Returns:
             ConfigReadResponse with config data
         """
-        params = ConfigReadParams(include_layers=include_layers, cwd=cwd)
+        params = ConfigReadParams(
+            include_layers=include_layers, cwd=cwd, exclude_origins=exclude_origins
+        )
         result = await self.dispatch.send_request("config/read", params)
         return ConfigReadResponse.model_validate(result)
 
@@ -968,17 +979,19 @@ class CodexClient:
         *,
         cursor: str | None = None,
         limit: int | None = None,
+        names: list[str] | None = None,
     ) -> list[ExperimentalFeature]:
         """List experimental features.
 
         Args:
             cursor: Pagination cursor
             limit: Maximum number of features to return
+            names: Only these features (unknown names are ignored)
 
         Returns:
             List of ExperimentalFeature objects
         """
-        params = ExperimentalFeatureListParams(cursor=cursor, limit=limit)
+        params = ExperimentalFeatureListParams(cursor=cursor, limit=limit, names=names)
         result = await self.dispatch.send_request("experimentalFeature/list", params)
         response = ExperimentalFeatureListResponse.model_validate(result)
         return response.data

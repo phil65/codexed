@@ -13,6 +13,8 @@ from codexed.models import (
     GuardianRootEvidenceMessage1,
     TextUserInput,
     ThreadForkParams,
+    ThreadItemAgentMessage,
+    ThreadItemFunctionCallOutput,
     ThreadResponse,
     Turn,
 )
@@ -304,6 +306,57 @@ async def test_thread_metadata_list_and_summary_turn_metadata() -> None:
     assert listed.client_turn_id == "mine-1"
     assert listed.metadata is not None
     assert listed.metadata.next_cursor == "c1"
+
+
+async def test_file_edit_metadata_and_items_revision() -> None:
+    files = [{"path": "/w/a.py", "added": 2, "removed": None}]
+    record = {"type": "fileEdits", "cwd": "/w", "files": files}
+    entry = {"turnId": "turn-1", "firstSeenOrdinal": 1, "record": record}
+    message = {
+        "type": "agentMessage",
+        "id": "i1",
+        "text": "[a](a.py)",
+        "fileEnvironment": {"environmentId": "local", "cwd": "/w", "workspaceRoots": ["/w"]},
+    }
+    output = {
+        "type": "functionCallOutput",
+        "id": "i2",
+        "name": "job",
+        "output": "done",
+        "kind": "automation",
+        "isSteer": True,
+    }
+    turn = {
+        "id": "turn-1",
+        "status": "completed",
+        "items": [message, output],
+        "metadata": {"data": [entry]},
+    }
+    client, _ = fake_client({"thread/turns/list": {"data": [turn], "itemsRevision": "r1"}})
+    page = await client.thread_turns_list("thread-1", items_view="summary")
+    assert page.items_revision == "r1"
+    [listed] = page.data
+    assert listed.metadata is not None
+    assert listed.metadata.data[0].record.type == "fileEdits"
+    said, delivered = listed.items
+    assert isinstance(said, ThreadItemAgentMessage)
+    assert said.file_environment is not None
+    assert said.file_environment.workspace_roots == ["/w"]
+    assert isinstance(delivered, ThreadItemFunctionCallOutput)
+    assert (delivered.kind, delivered.is_steer) == ("automation", True)
+
+
+async def test_params_of_codex_0_180() -> None:
+    client, sent = fake_client({"experimentalFeature/list": {"data": []}})
+    with pytest.raises(ValidationError):  # empty fake responses, only the params matter
+        await client.thread_start(isolated_dynamic_tools=True)
+    with pytest.raises(ValidationError):
+        await client.config_read(exclude_origins=True)
+    await client.experimental_feature_list(names=["memories"])
+    [(_, start), (_, config), features] = sent
+    assert start["isolatedDynamicTools"] is True
+    assert config == {"includeLayers": False, "excludeOrigins": True}
+    assert features == ("experimentalFeature/list", {"names": ["memories"]})
 
 
 async def test_warning_requests_are_deprecated_but_still_sent() -> None:

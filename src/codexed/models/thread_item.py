@@ -18,6 +18,7 @@ from codexed.models.v2_protocol import (
     DynamicToolCallStatus,
     FileUpdateChange,
     FunctionCallOutputBody,
+    FunctionCallOutputKind,
     HookPromptFragment,
     ImageGenerationFailure,
     ImageGenerationInputImage,
@@ -26,6 +27,7 @@ from codexed.models.v2_protocol import (
     McpToolCallError,
     McpToolCallStatus,
     MemoryCitation,
+    MessageFileEnvironment,
     MessagePhase,
     PatchApplyStatus,
     ReasoningEffort,
@@ -77,6 +79,8 @@ class ThreadItemAgentMessage(BaseThreadItem):
     text: str
     phase: MessagePhase | None = None
     delivery: AgentMessageDelivery | None = None
+    file_environment: MessageFileEnvironment | None = None
+    """Where the message was written, to resolve relative file links in it."""
     memory_citation: MemoryCitation | None = None
     moderation: AgentMessageModeration | None = None
     questions: list[AsyncUserInputQuestion] | None = None
@@ -302,6 +306,10 @@ class ThreadItemFunctionCallOutput(BaseThreadItem):
     name: str
     namespace: str | None = None
     output: FunctionCallOutputBody
+    kind: FunctionCallOutputKind | None = None
+    """How the sender classifies the output for display."""
+    is_steer: bool | None = None
+    """Whether the output was delivered to a turn that was already running."""
 
 
 class ThreadItemHookPrompt(BaseThreadItem):
