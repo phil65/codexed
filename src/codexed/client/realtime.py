@@ -8,20 +8,15 @@ from typing import TYPE_CHECKING, Any, Self, TypedDict, Unpack
 from codexed.exceptions import RealtimeError
 from codexed.models import (
     ThreadRealtimeAppendAudioParams,
-    ThreadRealtimeAppendAudioResponse,
     ThreadRealtimeAppendSpeechParams,
-    ThreadRealtimeAppendSpeechResponse,
     ThreadRealtimeAppendTextParams,
-    ThreadRealtimeAppendTextResponse,
     ThreadRealtimeAudioChunk,
     ThreadRealtimeClosedMessage,
     ThreadRealtimeErrorMessage,
     ThreadRealtimeSdpMessage,
     ThreadRealtimeStartedMessage,
     ThreadRealtimeStartParams,
-    ThreadRealtimeStartResponse,
     ThreadRealtimeStopParams,
-    ThreadRealtimeStopResponse,
     WebrtcThreadRealtimeStartTransport,
 )
 
@@ -164,8 +159,7 @@ class RealtimeSession:
     async def __aenter__(self) -> Self:
         self._client._realtime_queues[self._queue_key] = self._queue
         try:
-            result = await self._client.dispatch.send_request("thread/realtime/start", self._params)
-            ThreadRealtimeStartResponse.model_validate(result)
+            await self._client.dispatch.send_request("thread/realtime/start", self._params)
             try:
                 async with asyncio.timeout(self._start_timeout):
                     await self._wait_started()
@@ -217,8 +211,7 @@ class RealtimeSession:
         try:
             if not self._closed:
                 params = ThreadRealtimeStopParams(thread_id=self._thread_id)
-                result = await self._client.dispatch.send_request("thread/realtime/stop", params)
-                ThreadRealtimeStopResponse.model_validate(result)
+                await self._client.dispatch.send_request("thread/realtime/stop", params)
                 # Drain until we get the closed notification (bounded: it may never come)
                 async with asyncio.timeout(STOP_TIMEOUT):
                     while True:
@@ -254,14 +247,12 @@ class RealtimeSession:
         params = ThreadRealtimeAppendTextParams(thread_id=self._thread_id, text=text)
         if role is not None:
             params.role = role
-        result = await self._client.dispatch.send_request("thread/realtime/appendText", params)
-        ThreadRealtimeAppendTextResponse.model_validate(result)
+        await self._client.dispatch.send_request("thread/realtime/appendText", params)
 
     async def send_speech(self, text: str) -> None:
         """Append text for the realtime model to speak (``thread/realtime/appendSpeech``)."""
         params = ThreadRealtimeAppendSpeechParams(thread_id=self._thread_id, text=text)
-        result = await self._client.dispatch.send_request("thread/realtime/appendSpeech", params)
-        ThreadRealtimeAppendSpeechResponse.model_validate(result)
+        await self._client.dispatch.send_request("thread/realtime/appendSpeech", params)
 
     async def list_voices(self) -> RealtimeVoicesList:
         """List available voices (same as :meth:`CodexClient.realtime_list_voices`)."""
@@ -295,8 +286,7 @@ class RealtimeSession:
                 item_id=item_id,
             ),
         )
-        result = await self._client.dispatch.send_request("thread/realtime/appendAudio", params)
-        ThreadRealtimeAppendAudioResponse.model_validate(result)
+        await self._client.dispatch.send_request("thread/realtime/appendAudio", params)
 
     def __repr__(self) -> str:
         state = "closed" if self._closed else "active"

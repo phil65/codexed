@@ -5,7 +5,7 @@ from typing import Any, Self
 from mcp.types import Resource, ResourceTemplate, Tool
 from pydantic import Field
 
-from codexed.models.base import CodexBaseModel, SnakeCaseModel
+from codexed.models.base import CodexBaseModel, WireNameModel
 from codexed.models.codex_types import ApprovalDecision, SkillApprovalDecision
 from codexed.models.thread_item import ThreadItem, ThreadItemAgentMessage
 from codexed.models.v2_protocol import (
@@ -46,7 +46,7 @@ type ExecPolicyAmendment = list[str]
 """Proposed execpolicy amendment: the command prefix that then runs without asking."""
 
 
-class _ExecpolicyAmendmentBody(SnakeCaseModel):
+class _ExecpolicyAmendmentBody(WireNameModel):
     execpolicy_amendment: ExecPolicyAmendment
 
 
@@ -67,7 +67,7 @@ class AcceptWithExecpolicyAmendment(CodexBaseModel):
         return self.accept_with_execpolicy_amendment.execpolicy_amendment
 
 
-class _NetworkPolicyAmendmentBody(SnakeCaseModel):
+class _NetworkPolicyAmendmentBody(WireNameModel):
     network_policy_amendment: NetworkPolicyAmendment
 
 

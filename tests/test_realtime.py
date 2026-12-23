@@ -50,8 +50,11 @@ class FakeServer:
         response = ThreadResponse.model_construct(thread=type("T", (), {"id": THREAD_ID})())
         self.session = Session(self.client, response)
 
-    async def send_request(self, method: str, params: Any) -> dict[str, Any]:
-        self.requests.append((method, params.model_dump(by_alias=True, exclude_none=True)))
+    async def send_request(self, method: str, params: Any = None) -> dict[str, Any]:
+        self.requests.append((
+            method,
+            params.model_dump(by_alias=True, exclude_none=True) if params else {},
+        ))
         if notifications := self.scripts.get(method):
 
             async def emit() -> None:

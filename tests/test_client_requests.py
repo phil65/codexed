@@ -10,7 +10,7 @@ from codexed.client.session import Session
 from codexed.models import (
     FunctionCallResponseItem,
     GuardianRootEvidence,
-    GuardianRootEvidenceMessage1,
+    GuardianRootEvidenceMessageUser,
     TextUserInput,
     ThreadForkParams,
     ThreadItemAgentMessage,
@@ -18,6 +18,7 @@ from codexed.models import (
     ThreadResponse,
     Turn,
 )
+from codexed.models.events import codex_event_adapter
 
 
 if TYPE_CHECKING:
@@ -103,7 +104,7 @@ async def test_guardian_review() -> None:
         name="exec_command", call_id="pending", arguments='{"cmd":"git ls-files"}'
     )
     evidence = GuardianRootEvidence(
-        messages=[GuardianRootEvidenceMessage1(text="List the tracked files.")],
+        messages=[GuardianRootEvidenceMessageUser(text="List the tracked files.")],
         missing_user_instructions=False,
         missing_assistant_context=True,
     )
@@ -430,3 +431,21 @@ async def test_interrupting_the_turn_of_any_thread(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(client.dispatch, "send_request", send_request)
     await client.turn_interrupt("child", "u")
     assert sent == [("turn/interrupt", {"threadId": "child", "turnId": "u"})]
+
+
+def test_realtime_item_with_both_spellings() -> None:
+    """The item's own fields are snake_case on the wire, those around it camelCase."""
+    item = {
+        "type": "bemItemPromoted",
+        "id": "1",
+        "realtimeSessionId": "session",
+        "item_id": "item",
+        "turn_id": "turn",
+        "presentation": {"type": "wholeItem"},
+    }
+    data = {
+        "method": "thread/realtime/item/completed",
+        "params": {"threadId": "thread", "item": item},
+    }
+    event = codex_event_adapter.validate_python(data)
+    assert codex_event_adapter.dump_python(event, by_alias=True, exclude_unset=True) == data

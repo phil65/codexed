@@ -32,12 +32,11 @@ class CodexBaseModel(BaseModel):
     )
 
 
-class SnakeCaseModel(CodexBaseModel):
-    """Base for protocol objects whose JSON fields are snake_case (no camelCase aliases).
+class WireNameModel(CodexBaseModel):
+    """Base for models whose fields have their JSON name, or an explicit alias.
 
-    Responses API items (``call_id``, ``encrypted_content``), config tables and a few others
-    are sent by the app-server as-is; camelCase aliases would rename them on the wire.
-    The generator assigns this base to every schema object with snake_case properties.
+    All generated models: some protocol objects are snake_case on the wire (Responses API items,
+    config tables), so a camelCase alias must not be made up for ``call_id``.
     """
 
     model_config = ConfigDict(alias_generator=None)

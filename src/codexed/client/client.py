@@ -42,7 +42,6 @@ from codexed.models import (
     McpResourceReadResponse,
     McpServerOauthLoginParams,
     McpServerOauthLoginResponse,
-    MemoryResetResponse,
     ModelListParams,
     ModelListResponse,
     RealtimeVoicesList,
@@ -57,7 +56,6 @@ from codexed.models import (
     ThreadMetadataListResponse,
     ThreadReadParams,
     ThreadReadResponse,
-    ThreadRealtimeListVoicesParams,
     ThreadRealtimeListVoicesResponse,
     ThreadResponse,
     ThreadResumeParams,
@@ -730,8 +728,7 @@ class CodexClient:
         Returns:
             RealtimeVoicesList with the ``v1`` / ``v2`` / ``v3`` voices and defaults
         """
-        params = ThreadRealtimeListVoicesParams()
-        result = await self.dispatch.send_request("thread/realtime/listVoices", params)
+        result = await self.dispatch.send_request("thread/realtime/listVoices")
         return ThreadRealtimeListVoicesResponse.model_validate(result).voices
 
     async def collaboration_mode_list(self) -> list[CollaborationModeMask]:
@@ -1269,10 +1266,9 @@ class CodexClient:
         """
         self._server_request_handlers = create_auto_approve_dict()
 
-    async def reset_memory(self) -> MemoryResetResponse:
+    async def reset_memory(self) -> None:
         """Reset the app-server memory."""
-        response = await self.dispatch.send_request("memory/reset")
-        return MemoryResetResponse.model_validate(response)
+        await self.dispatch.send_request("memory/reset")
 
     @deprecated(
         "CodexClient.warning() is deprecated: `warning` is a server->client notification, "

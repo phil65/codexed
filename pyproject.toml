@@ -61,6 +61,7 @@ websocket = ["websockets>=14.0"]
 dev = [
   "deptry",
   "devtools",
+  "oxmodel>=0.3.0",  # scripts/generate_codex_reference_models.py
   "pyreadline3",
   "pytest",
   # Only add below (Copier)

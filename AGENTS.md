@@ -55,9 +55,10 @@ Layers, bottom to top:
 
 Models (`src/codexed/models/`):
 
-- `v2_protocol.py`: ~13k lines **generated** from the Codex JSON schema by
+- `v2_protocol.py`: ~13k lines **generated** (with [oxmodel](https://github.com/phil65/oxmodel)) from the Codex JSON schema by
   `scripts/generate_codex_reference_models.py`. Excluded from ruff and ty. Do not hand-edit;
-  regenerate (needs the `codex` CLI and `datamodel-codegen`).
+  regenerate (needs the `codex` CLI). `v2_types.py` has its literals and scalars, which can be
+  imported without the models.
 - `events.py`: hand-written event classes and the `CodexEvent` union / `codex_event_adapter`,
   discriminated on `method`. Every event's payload is in **`params`** (not `data`).
 - `event_data.py`, `thread_item.py`, `misc.py`, `responses.py`, `request_params.py`: hand-written
@@ -66,9 +67,9 @@ Models (`src/codexed/models/`):
   `mcp_server.py`: `StdioMcpServer` / `HttpMcpServer` (+ `to_config_toml`).
 - `base.py`: `CodexBaseModel` (camelCase aliases, `populate_by_name`; `extra="forbid"` when
   pytest is imported, `"ignore"` otherwise).
-  `SnakeCaseModel` (no aliases) is the base the generator gives every schema object whose
-  wire fields are snake_case (Responses API items such as `call_id`, `TextUserInput`,
-  config tables); see `find_snake_case_models` in the generator script.
+  `WireNameModel` (no alias generator) is the base of the generated models: their fields have
+  explicit aliases where the JSON name differs, since some objects are snake_case on the wire
+  (Responses API items such as `call_id`, `TextUserInput`, config tables).
 
 ## Where to look
 

@@ -154,10 +154,7 @@ class CodexAccount:
         if thread_id is not None:
             return response
         self.rate_limits = response.rate_limits
-        buckets = {
-            key: RateLimitSnapshot.model_validate(raw)
-            for key, raw in (response.rate_limits_by_limit_id or {}).items()
-        }
+        buckets = dict(response.rate_limits_by_limit_id or {})
         single = response.rate_limits
         buckets.setdefault(single.limit_id or DEFAULT_LIMIT_ID, single)
         self.rate_limits_by_limit_id = buckets

@@ -772,7 +772,7 @@ class Session:
             thread_id=self.thread_id,
             tool=tool,
             arguments=arguments,
-            field_meta=meta,
+            meta=meta,
         )
         result = await self._client.dispatch.send_request("mcpServer/tool/call", params)
         data = McpServerToolCallResponse.model_validate(result)
@@ -780,7 +780,7 @@ class Session:
             structured_content=data.structured_content,
             is_error=bool(data.is_error),
             content=data.content,
-            meta=data.field_meta,
+            meta=data.meta,
         )
 
     def _connection_closed(self) -> TransportClosedError:
