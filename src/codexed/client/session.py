@@ -292,7 +292,7 @@ class Session:
         """
         params = TurnSteerParams(
             thread_id=self.thread_id,
-            input=[TextUserInput(text=user_input)]  # pyright: ignore[reportCallIssue, reportArgumentType]
+            input=[TextUserInput(text=user_input)]
             if isinstance(user_input, str)
             else list(user_input),
             expected_turn_id=expected_turn_id,
