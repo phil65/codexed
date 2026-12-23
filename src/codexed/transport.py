@@ -8,9 +8,6 @@ Provides a Protocol-based transport interface and concrete implementations:
 import asyncio
 import contextlib
 import logging
-import os
-import signal
-import sys
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import anyenv
@@ -160,18 +157,13 @@ class StdioTransport:
         channel = self._channel
         if channel is None:
             return
-        pid = channel.pid
         self._channel = None
+        # Ends the whole process group: also the server's children (MCP servers, tools).
         await channel.close(
             flush_timeout=2.0,
             graceful_timeout=2.0,
             terminate_timeout=5.0,
         )
-        # Also when the server exited gracefully on stdin EOF: its children
-        # (MCP servers, tools) in the same process group may still be running.
-        if pid is not None and sys.platform != "win32":
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(pid, signal.SIGTERM)
 
     async def send(self, message: dict[str, Any]) -> None:
         channel = self._channel
