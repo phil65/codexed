@@ -24,6 +24,7 @@ def generate_models(schema_path: Path) -> str:
     """Generate the module with all models."""
     generated = oxmodel.generate(
         schema_path,
+        alias_config=False,
         base_class="codexed.models.base.WireNameModel",
         constant_defaults=True,
         line_length=100,
@@ -31,14 +32,9 @@ def generate_models(schema_path: Path) -> str:
     )
     for warning in generated.warnings:
         print(f"Warning: {warning}")
-    # `WireNameModel` has the config for aliases: like in the hand-written models, `model_dump()`
-    # gives field names, and `by_alias=True` what goes over the wire.
-    alias_config = r"(, )?(validate_by_name=True, )?serialize_by_alias=True"
-    code = re.sub(alias_config, "", generated.code)
-    code = code.replace("    model_config = ConfigDict()\n\n", "")
     # A notification (method + params) that is called like its params: `ErrorNotification` are the
     # params, `ErrorMessage` is the notification.
-    code = re.sub(r"\bServerNotification(\w+)Notification\b", r"\1Message", code)
+    code = re.sub(r"\bServerNotification(\w+)Notification\b", r"\1Message", generated.code)
     return code.replace("ThreadCompactedNotification", "ThreadCompactedMessage")
 
 

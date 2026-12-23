@@ -76,7 +76,18 @@ type AuthMode = Literal[
     "bedrockApiKey",
     "bedrockAccessKeys",
 ]
-"""Authentication mode for OpenAI-backed providers."""
+"""Authentication mode for OpenAI-backed providers.
+
+- `apikey`: OpenAI API key provided by the caller and stored by Codex.
+- `chatgpt`: ChatGPT OAuth managed by Codex (tokens persisted and refreshed by Codex).
+- `chatgptAuthTokens`: [UNSTABLE] FOR OPENAI INTERNAL USE ONLY - DO NOT USE.
+
+  ChatGPT auth tokens are supplied by an external host app and are only stored in memory. Token refresh must be handled by the external host app.
+- `headers`: Backend auth supplied as request headers.
+- `agentIdentity`: Programmatic Codex auth backed by a registered Agent Identity.
+- `personalAccessToken`: Programmatic Codex auth backed by a personal access token.
+- `bedrockApiKey`: Amazon Bedrock bearer token managed by Codex.
+- `bedrockAccessKeys`: Amazon Bedrock AWS access keys managed by Codex."""
 
 
 type AccountVoiceSettingsWriteResponse = dict[str, Any]
@@ -124,7 +135,11 @@ type AppLinksConfig = dict[str, Any]
 
 
 type ToolExposureSurface = Literal["code_mode", "deferred", "direct"]
-"""A model-facing surface on which a tool can be exposed."""
+"""A model-facing surface on which a tool can be exposed.
+
+- `code_mode`: Nested tools available to Code Mode scripts.
+- `deferred`: Tools discovered later through tool search.
+- `direct`: Tools present in the model's initial tool list."""
 
 
 type AppToolsConfig = dict[str, Any]
@@ -137,7 +152,10 @@ type NetworkDomainPermission = Literal["allow", "deny"]
 
 
 type AutoCompactTokenLimitScope = Literal["total", "body_after_prefix"]
-"""Selects which part of the active context is charged against `model_auto_compact_token_limit`."""
+"""Selects which part of the active context is charged against `model_auto_compact_token_limit`.
+
+- `total`: Count the full active context against the limit.
+- `body_after_prefix`: Count sampled output and later growth after the carried window prefix."""
 
 
 type AutoReviewDecisionSource = Literal["agent"]
@@ -202,7 +220,13 @@ type ImageDetail = Literal["auto", "low", "high", "original"]
 type MessagePhase = Literal["commentary", "partial_answer", "final_answer"]
 """Classifies assistant text as commentary, a partial answer, or a terminal answer.
 
-Providers do not emit this consistently, so callers must treat `None` as "phase unknown" and keep compatibility behavior for legacy models."""
+Providers do not emit this consistently, so callers must treat `None` as "phase unknown" and keep compatibility behavior for legacy models.
+
+- `commentary`: Mid-turn assistant text (for example preamble/progress narration).
+
+  Additional tool calls or assistant output may follow before turn completion.
+- `partial_answer`: Stable answer text that may be followed by more assistant output or tools.
+- `final_answer`: The assistant's declared terminal answer text for the current turn."""
 
 
 type LocalShellStatus = Literal["completed", "in_progress", "incomplete"]
@@ -213,6 +237,9 @@ type ReasoningEffort = Annotated[str, Field(min_length=1)]
 
 
 type TurnItemsView = Literal["notLoaded", "summary", "full"]
+"""- `notLoaded`: `items` was not loaded for this turn. The field is intentionally empty.
+- `summary`: `items` contains only a display summary for this turn.
+- `full`: `items` contains every ThreadItem available from persisted app-server history for this turn."""
 
 
 type SortDirection = Literal["asc", "desc"]
@@ -235,7 +262,9 @@ type NetworkAccess = Literal["restricted", "enabled"]
 
 
 type ReasoningSummary = Literal["auto", "concise", "detailed", "none"]
-"""A summary of the reasoning performed by the model. This can be useful for debugging and understanding the model's reasoning process. See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#reasoning-summaries"""
+"""A summary of the reasoning performed by the model. This can be useful for debugging and understanding the model's reasoning process. See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#reasoning-summaries
+
+- `none`: Option to disable reasoning summaries."""
 
 
 type ThreadMemoryMode = Literal["enabled", "disabled"]
@@ -311,6 +340,8 @@ type RealtimeConversationVersion = Literal["v1", "v2", "v3"]
 
 
 type ThreadRealtimeOrder = Literal["observedAt", "position"]
+"""- `observedAt`: Sort by canonical observation time, then committed position.
+- `position`: Sort by committed position, including events sealed after older snapshots."""
 
 
 type ThreadRealtimeListVoicesParams = dict[str, Any]
@@ -390,7 +421,10 @@ type CollabAgentToolCallStatus = Literal["inProgress", "completed", "failed", "i
 
 
 type CommandExecOutputStream = Literal["stdout", "stderr"]
-"""Stream label for `command/exec/outputDelta` notifications."""
+"""Stream label for `command/exec/outputDelta` notifications.
+
+- `stdout`: stdout stream. PTY mode multiplexes terminal output here.
+- `stderr`: stderr stream."""
 
 
 type CommandExecResizeResponse = dict[str, Any]
@@ -451,6 +485,10 @@ type WriteStatus = Literal["ok", "okOverridden"]
 type ConsumeAccountRateLimitResetCreditOutcome = Literal[
     "reset", "nothingToReset", "noCredit", "alreadyRedeemed"
 ]
+"""- `reset`: A reset credit was consumed and the eligible rate-limit windows were reset.
+- `nothingToReset`: No current rate-limit window is eligible for a reset.
+- `noCredit`: The account has no earned reset credits available.
+- `alreadyRedeemed`: The same idempotency key already completed a reset successfully."""
 
 
 type DaybreakAvailability = Literal[
@@ -474,12 +512,22 @@ type PathUri = str
 type EnvironmentStatusKind = Literal["ready", "pending", "disconnected", "unknown"]
 """Current status observed by app-server without starting or recovering an environment.
 
-For a currently ready remote environment, app-server asks the existing exec-server connection for `environment/status` without allowing recovery."""
+For a currently ready remote environment, app-server asks the existing exec-server connection for `environment/status` without allowing recovery.
+
+- `ready`: The environment is local, or an already-connected remote exec-server answered `environment/status` over its existing initialized connection.
+- `pending`: The configured environment has no ready connection and no observed connection failure. This includes lazy environments that have never been started and initial startup that has not finished.
+- `disconnected`: A connection attempt, prior connection, or fail-fast `environment/status` probe observed a failure. This does not promise the failure is terminal: later normal environment use may recover it. This call does not trigger recovery; `error` contains the observed reason.
+- `unknown`: The requested environment id is not configured in app-server."""
 
 
 type ExperimentalFeatureStage = Literal[
     "beta", "underDevelopment", "stable", "deprecated", "removed"
 ]
+"""- `beta`: Feature is available for user testing and feedback.
+- `underDevelopment`: Feature is still being built and not ready for broad use.
+- `stable`: Feature is production-ready.
+- `deprecated`: Feature is deprecated and should be avoided.
+- `removed`: Feature flag is retained only for backwards compatibility."""
 
 
 type ExternalAgentDetectedConnectorSource = Literal["remoteMcpServersConfig", "sessionToolUse"]
@@ -605,7 +653,11 @@ type HookTrustStatus = Literal["managed", "untrusted", "trusted", "modified"]
 
 
 type InputModality = Literal["text", "image", "audio"]
-"""Canonical user-input modality tags advertised by a model."""
+"""Canonical user-input modality tags advertised by a model.
+
+- `text`: Plain text turns and tool payloads.
+- `image`: Image attachments included in user turns.
+- `audio`: Audio attachments included in user turns."""
 
 
 type PatchApplyStatus = Literal["inProgress", "completed", "failed", "declined"]
@@ -669,6 +721,7 @@ type PluginAuthPolicy = Literal["ON_INSTALL", "ON_USE"]
 
 
 type PluginAvailability = Literal["DISABLED_BY_ADMIN", "AVAILABLE"]
+"""- `AVAILABLE`: Plugin-service currently sends `"ENABLED"` for available remote plugins. Codex app-server exposes `"AVAILABLE"` in its API; the alias keeps decoding compatible with that upstream response."""
 
 
 type ScheduledTaskWeekday = Literal["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
@@ -699,7 +752,10 @@ type ProcessKillResponse = dict[str, Any]
 
 
 type ProcessOutputStream = Literal["stdout", "stderr"]
-"""Stream label for `process/outputDelta` notifications."""
+"""Stream label for `process/outputDelta` notifications.
+
+- `stdout`: stdout stream. PTY mode multiplexes terminal output here.
+- `stderr`: stderr stream."""
 
 
 type ProcessResizePtyResponse = dict[str, Any]
@@ -916,6 +972,8 @@ type TurnInterruptResponse = dict[str, Any]
 
 
 type TurnSettingsUpdateStatus = Literal["applied", "targetUnavailable"]
+"""- `applied`: Published for subsequent captures, even if the values were unchanged. Already captured steps are unchanged; a later inference is not guaranteed.
+- `targetUnavailable`: No matching live task remained available for publication."""
 
 
 type UserVerificationBiometricType = Literal["fingerprint"]
