@@ -78,17 +78,16 @@ class Dispatch:
         if not self._transport.is_connected:
             return
 
-        if self._reader_task:
-            self._reader_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._reader_task
-        for task in list(self._request_tasks):
+        ending = [*([self._reader_task] if self._reader_task else []), *self._request_tasks]
+        for task in ending:
             task.cancel()
-        if self._request_tasks:
-            await asyncio.gather(*self._request_tasks, return_exceptions=True)
-
-        await self._transport.stop()
-        self._close(TransportClosedError("Connection closed"))
+        try:
+            # Unlike awaiting the tasks: only raises CancelledError if stop() itself is cancelled
+            if ending:
+                await asyncio.wait(ending)
+        finally:
+            await self._transport.stop()
+            self._close(TransportClosedError("Connection closed"))
 
     async def send_request(
         self,

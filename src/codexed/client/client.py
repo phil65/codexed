@@ -224,12 +224,16 @@ class CodexClient:
         from codexed.models import ClientInfo, InitializeCapabilities, InitializeParams
 
         await self.dispatch.start()
-        version = codexed.__version__
-        init_params = InitializeParams(
-            client_info=ClientInfo(name="codexed", version=version),
-            capabilities=InitializeCapabilities(experimental_api=True),
-        )
-        await self.dispatch.send_request("initialize", init_params)
+        try:
+            version = codexed.__version__
+            init_params = InitializeParams(
+                client_info=ClientInfo(name="codexed", version=version),
+                capabilities=InitializeCapabilities(experimental_api=True),
+            )
+            await self.dispatch.send_request("initialize", init_params)
+        except BaseException:  # Python does not call __aexit__ then
+            await self.dispatch.stop()
+            raise
         return self
 
     async def __aexit__(self, *_args: object) -> None:

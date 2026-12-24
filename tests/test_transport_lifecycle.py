@@ -326,3 +326,49 @@ async def test_resolved_server_request_cancels_its_handler(fake_codex: str) -> N
         await asyncio.wait_for(asked.wait(), 5)
         await asyncio.wait_for(client.dispatch.send_request("fake/resolve"), 5)
         await asyncio.wait_for(cancelled.wait(), 5)
+
+
+async def test_failed_initialize_stops_the_server(fake_codex: str) -> None:
+    client = client_for(fake_codex, "")
+    real_send = client.dispatch.send_request
+
+    async def fail(method: str, params: Any = None) -> Any:
+        await real_send(method, params)
+        raise CodexProcessError("no")
+
+    client.dispatch.send_request = fail  # type: ignore[method-assign]
+    with pytest.raises(CodexProcessError, match="no"):
+        await client.__aenter__()
+    assert not client.dispatch._transport.is_connected
+
+
+async def test_cancelled_initialize_stops_the_server(fake_codex: str) -> None:
+    client = client_for(fake_codex, "")
+    waiting = asyncio.Event()
+
+    async def hang(method: str, params: Any = None) -> Any:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    client.dispatch.send_request = hang  # type: ignore[method-assign]
+    task = asyncio.create_task(client.__aenter__())
+    await asyncio.wait_for(waiting.wait(), 5)
+    assert client.dispatch._transport.is_connected
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not client.dispatch._transport.is_connected
+
+
+async def test_stop_passes_on_its_cancellation(fake_codex: str) -> None:
+    """Cancelled while it waits for the read loop to end: it still stops the server."""
+    client = client_for(fake_codex, "")
+    await client.__aenter__()
+    task = asyncio.create_task(client.__aexit__())
+    await asyncio.sleep(0)  # stop() now waits for the read loop
+    assert client.dispatch._reader_task is not None
+    assert not client.dispatch._reader_task.done()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not client.dispatch._transport.is_connected
