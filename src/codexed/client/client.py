@@ -1232,7 +1232,12 @@ class CodexClient:
                 raise TypeError(msg)  # noqa: TRY301
             result = response_model.model_dump(by_alias=True, exclude_none=True)
             await self.dispatch.send_response(request_id, result)
-        except Exception:
+        except (Exception, asyncio.CancelledError) as exc:
+            # A handler can end cancelled on its own (e.g. a closed dialog): Codex still waits
+            # for an answer then. Only a cancellation of this task means it does not.
+            task = asyncio.current_task()
+            if isinstance(exc, asyncio.CancelledError) and task and task.cancelling():
+                raise
             logger.exception("Error handling server request %s (id=%s)", method, request_id)
             await self.dispatch.send_error(request_id, -32603, f"Internal error handling {method}")
 
