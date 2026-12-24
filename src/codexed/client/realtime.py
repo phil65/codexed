@@ -159,11 +159,15 @@ class RealtimeSession:
     async def __aenter__(self) -> Self:
         self._client._realtime_queues[self._queue_key] = self._queue
         try:
-            await self._client.dispatch.send_request("thread/realtime/start", self._params)
+            try:
+                await self._client.dispatch.send_request("thread/realtime/start", self._params)
+            except asyncio.CancelledError:  # Codex starts the session all the same
+                await self._stop_quietly()
+                raise
             try:
                 async with asyncio.timeout(self._start_timeout):
                     await self._wait_started()
-            except Exception:
+            except BaseException:  # also when cancelled
                 await self._stop_quietly()  # don't leave a half-started session on the thread
                 raise
         except BaseException:
@@ -174,7 +178,8 @@ class RealtimeSession:
     async def _stop_quietly(self) -> None:
         params = ThreadRealtimeStopParams(thread_id=self._thread_id)
         try:
-            await self._client.dispatch.send_request("thread/realtime/stop", params)
+            async with asyncio.timeout(STOP_TIMEOUT):
+                await self._client.dispatch.send_request("thread/realtime/stop", params)
         except Exception:
             logger.debug("Error stopping a realtime session that failed to start", exc_info=True)
 
