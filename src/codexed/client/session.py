@@ -418,6 +418,7 @@ class Session:
         """Stop listening to this thread's events."""
         params = ThreadUnsubscribeParams(thread_id=self.thread_id)
         result = await self._client.dispatch.send_request("thread/unsubscribe", params)
+        self._client._active_threads.discard(self.thread_id)
         return ThreadUnsubscribeResponse.model_validate(result)
 
     async def archive(self) -> None:
@@ -728,7 +729,8 @@ class Session:
             approvals_reviewer: Where approval requests are routed for review
             sandbox: Sandbox mode for forked thread
             config: Additional configuration overrides
-            tools: Builtin tool configurations for forked thread
+            tools: The builtin tools the model may use, see `CodexClient.thread_start`.
+                ``None`` uses server defaults, not the tools of this thread.
             code_mode: Enable experimental code mode feature flag
             service_tier: Service tier
             ephemeral: If true, forked thread is not persisted

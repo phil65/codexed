@@ -1,6 +1,7 @@
 """Tests for Codex adapter tool configuration models."""
 
 from pydantic import TypeAdapter
+import pytest
 
 from codexed.models.tool_config import (
     ApplyPatchToolConfig,
@@ -10,8 +11,11 @@ from codexed.models.tool_config import (
     ImageGenerationToolConfig,
     JsReplToolConfig,
     ListDirToolConfig,
+    McpResourceToolsConfig,
+    PlanToolConfig,
     ReadFileToolConfig,
     RequestPermissionsToolConfig,
+    RequestUserInputToolConfig,
     ShellToolConfig,
     ToolConfig,
     ToolSuggestToolConfig,
@@ -20,6 +24,18 @@ from codexed.models.tool_config import (
     WebSearchToolConfig,
     tools_to_config_dict,
 )
+
+
+ALWAYS_ON: list[ToolConfig] = [ApplyPatchToolConfig(), McpResourceToolsConfig()]
+"""The tools Codex cannot turn off: every list needs them."""
+
+
+def builtin_tools(**tools: ToolConfig) -> BuiltinToolsConfig:
+    return BuiltinToolsConfig.model_validate({
+        "apply_patch": ApplyPatchToolConfig(),
+        "mcp_resources": McpResourceToolsConfig(),
+        **tools,
+    })
 
 
 # ===========================================================================
@@ -36,35 +52,35 @@ def test_default_config_produces_empty_dict():
 
 def test_shell_config():
     """Including shell tool should set the feature flag."""
-    config = BuiltinToolsConfig(shell=ShellToolConfig())
+    config = builtin_tools(shell=ShellToolConfig())
     result = config.to_config_dict()
     assert result["features"]["shell_tool"] is True
 
 
 def test_shell_allow_login_shell():
     """Setting allow_login_shell should appear as a top-level config key."""
-    config = BuiltinToolsConfig(shell=ShellToolConfig(allow_login_shell=False))
+    config = builtin_tools(shell=ShellToolConfig(allow_login_shell=False))
     result = config.to_config_dict()
     assert result["allow_login_shell"] is False
 
 
 def test_apply_patch_config():
     """Including apply_patch should set include_apply_patch_tool to True."""
-    config = BuiltinToolsConfig(apply_patch=ApplyPatchToolConfig())
+    config = builtin_tools(apply_patch=ApplyPatchToolConfig())
     result = config.to_config_dict()
     assert result["include_apply_patch_tool"] is True
 
 
 def test_web_search_mode():
     """Setting web search mode should appear in config."""
-    config = BuiltinToolsConfig(web_search=WebSearchToolConfig(mode="live"))
+    config = builtin_tools(web_search=WebSearchToolConfig(mode="live"))
     result = config.to_config_dict()
     assert result["web_search"] == "live"
 
 
 def test_web_search_full_config():
     """Full web search config should populate tools section."""
-    config = BuiltinToolsConfig(
+    config = builtin_tools(
         web_search=WebSearchToolConfig(
             mode="cached",
             context_size="high",
@@ -83,42 +99,42 @@ def test_web_search_full_config():
 
 def test_view_image():
     """Including view_image should set tools.view_image to True."""
-    config = BuiltinToolsConfig(view_image=ViewImageToolConfig())
+    config = builtin_tools(view_image=ViewImageToolConfig())
     result = config.to_config_dict()
     assert result["tools"]["view_image"] is True
 
 
 def test_js_repl():
     """Including js_repl should set the feature flag."""
-    config = BuiltinToolsConfig(js_repl=JsReplToolConfig())
+    config = builtin_tools(js_repl=JsReplToolConfig())
     result = config.to_config_dict()
     assert result["features"]["js_repl"] is True
 
 
 def test_collab():
     """Including collab should set multi_agent feature to True."""
-    config = BuiltinToolsConfig(collab=CollabToolsConfig())
+    config = builtin_tools(collab=CollabToolsConfig())
     result = config.to_config_dict()
     assert result["features"]["multi_agent"] is True
 
 
 def test_image_generation():
     """Including image generation should set the feature flag."""
-    config = BuiltinToolsConfig(image_generation=ImageGenerationToolConfig())
+    config = builtin_tools(image_generation=ImageGenerationToolConfig())
     result = config.to_config_dict()
     assert result["features"]["image_generation"] is True
 
 
 def test_request_permissions():
     """Including request_permissions should set the feature flag."""
-    config = BuiltinToolsConfig(request_permissions=RequestPermissionsToolConfig())
+    config = builtin_tools(request_permissions=RequestPermissionsToolConfig())
     result = config.to_config_dict()
     assert result["features"]["request_permissions_tool"] is True
 
 
 def test_experimental_tools():
     """Including experimental tools should populate experimental_supported_tools."""
-    config = BuiltinToolsConfig(
+    config = builtin_tools(
         grep_files=GrepFilesToolConfig(),
         read_file=ReadFileToolConfig(),
         list_dir=ListDirToolConfig(),
@@ -131,14 +147,14 @@ def test_experimental_tools():
 
 def test_tool_suggest():
     """Including tool_suggest should set the feature flag."""
-    config = BuiltinToolsConfig(tool_suggest=ToolSuggestToolConfig())
+    config = builtin_tools(tool_suggest=ToolSuggestToolConfig())
     result = config.to_config_dict()
     assert result["features"]["tool_suggest"] is True
 
 
 def test_combined_config():
     """Multiple tools configured together should produce correct combined config."""
-    config = BuiltinToolsConfig(
+    config = builtin_tools(
         shell=ShellToolConfig(),
         web_search=WebSearchToolConfig(mode="live"),
         js_repl=JsReplToolConfig(),
@@ -151,19 +167,9 @@ def test_combined_config():
     assert "grep_files" in result["experimental_supported_tools"]
 
 
-def test_no_features_key_when_empty():
-    """Config dict should not contain 'features' key when no feature flags are set."""
-    config = BuiltinToolsConfig(
-        web_search=WebSearchToolConfig(mode="cached"),
-    )
-    result = config.to_config_dict()
-    assert "features" not in result
-    assert result["web_search"] == "cached"
-
-
 def test_no_experimental_key_when_empty():
     """Config dict should not have experimental_supported_tools when none set."""
-    config = BuiltinToolsConfig(shell=ShellToolConfig())
+    config = builtin_tools(shell=ShellToolConfig())
     result = config.to_config_dict()
     assert "experimental_supported_tools" not in result
 
@@ -185,7 +191,7 @@ def test_to_tool_list_empty_default():
 
 def test_roundtrip_model_dump():
     """BuiltinToolsConfig should serialize and deserialize cleanly."""
-    original = BuiltinToolsConfig(
+    original = builtin_tools(
         shell=ShellToolConfig(allow_login_shell=True),
         web_search=WebSearchToolConfig(
             mode="live",
@@ -205,26 +211,87 @@ def test_roundtrip_model_dump():
 # ===========================================================================
 
 
-def test_tools_list_empty_disables_all():
-    """Empty list should disable all builtin tools."""
-    result = tools_to_config_dict([])
-    assert result["features"]["shell_tool"] is False
-    assert result["include_apply_patch_tool"] is False
+def test_tools_not_in_the_list_are_turned_off():
+    """A list is an allowlist: every other tool is turned off."""
+    result = tools_to_config_dict([*ALWAYS_ON, WebSearchToolConfig(mode="live")])
+    assert result["web_search"] == "live"
+    assert set(result["features"].values()) == {False}
+    assert {"shell_tool", "view_image", "multi_agent", "image_generation"} <= set(
+        result["features"]
+    )
+    # The feature flags alone do not turn off the agents of models with multi-agent v2.
+    assert result["agents"] == {"enabled": False}
+    assert result["memories"] == {"dedicated_tools": False}
+    assert result["tools"]["update_plan"] == {"enabled": False}
+    assert result["tools"]["experimental_request_user_input"] == {"enabled": False}
+
+
+def test_only_always_on_tools():
+    result = tools_to_config_dict(ALWAYS_ON)
     assert result["web_search"] == "disabled"
-    assert result["features"]["js_repl"] is False
-    assert result["features"]["multi_agent"] is False
-    assert result["features"]["image_generation"] is False
+    assert set(result["features"].values()) == {False}
+
+
+@pytest.mark.parametrize(
+    ("tool", "feature"),
+    [
+        (ShellToolConfig(), "shell_tool"),
+        (ViewImageToolConfig(), "view_image"),
+        (CollabToolsConfig(), "multi_agent"),
+        (ImageGenerationToolConfig(), "image_generation"),
+        (RequestPermissionsToolConfig(), "request_permissions_tool"),
+        (ToolSuggestToolConfig(), "tool_suggest"),
+    ],
+)
+def test_a_listed_tool_turns_on_only_its_feature(tool: ToolConfig, feature: str):
+    features = tools_to_config_dict([*ALWAYS_ON, tool])["features"]
+    assert [name for name, enabled in features.items() if enabled] == [feature]
+
+
+def test_tools_switched_in_the_tools_section():
+    """The plan and user input tools have no feature flag."""
+    plan = tools_to_config_dict([*ALWAYS_ON, PlanToolConfig()])["tools"]
+    assert plan["update_plan"] == {"enabled": True}
+    assert plan["experimental_request_user_input"] == {"enabled": False}
+    user_input = tools_to_config_dict([*ALWAYS_ON, RequestUserInputToolConfig()])["tools"]
+    assert user_input["update_plan"] == {"enabled": False}
+    assert user_input["experimental_request_user_input"] == {"enabled": True}
+
+
+def test_collab_keeps_the_multi_agent_version():
+    """The model (or the user's config) decides between multi-agent v1 and v2."""
+    result = tools_to_config_dict([*ALWAYS_ON, CollabToolsConfig()])
+    assert result["agents"] == {"enabled": True}
+    assert "multi_agent_v2" not in result["features"]
+
+
+def test_web_search_without_a_mode_keeps_the_configured_one():
+    assert "web_search" not in tools_to_config_dict([*ALWAYS_ON, WebSearchToolConfig()])
+
+
+@pytest.mark.parametrize(
+    ("tools", "missing"),
+    [
+        ([], "ApplyPatchToolConfig and McpResourceToolsConfig"),
+        ([ShellToolConfig(), ApplyPatchToolConfig()], "McpResourceToolsConfig"),
+        ([McpResourceToolsConfig()], "ApplyPatchToolConfig"),
+    ],
+)
+def test_tools_codex_cannot_turn_off_must_be_listed(tools: list[ToolConfig], missing: str):
+    with pytest.raises(ValueError, match=f"the tools of {missing}: add"):
+        tools_to_config_dict(tools)
 
 
 def test_tools_list_single():
     """Single tool config in list."""
-    result = tools_to_config_dict([WebSearchToolConfig(mode="live")])
+    result = tools_to_config_dict([*ALWAYS_ON, WebSearchToolConfig(mode="live")])
     assert result["web_search"] == "live"
 
 
 def test_tools_list_multiple():
     """Multiple tool configs in list."""
     result = tools_to_config_dict([
+        *ALWAYS_ON,
         ShellToolConfig(),
         JsReplToolConfig(),
         GrepFilesToolConfig(),
@@ -236,12 +303,13 @@ def test_tools_list_multiple():
 
 def test_tools_list_matches_builtin_config():
     """List-based and BuiltinToolsConfig should produce same output."""
-    builtin = BuiltinToolsConfig(
+    builtin = builtin_tools(
         shell=ShellToolConfig(),
         web_search=WebSearchToolConfig(mode="live"),
         js_repl=JsReplToolConfig(),
     )
     list_result = tools_to_config_dict([
+        *ALWAYS_ON,
         ShellToolConfig(),
         WebSearchToolConfig(mode="live"),
         JsReplToolConfig(),
@@ -251,7 +319,7 @@ def test_tools_list_matches_builtin_config():
 
 def test_to_tool_list_roundtrips():
     """BuiltinToolsConfig.to_tool_list() should roundtrip through tools_to_config_dict."""
-    config = BuiltinToolsConfig(
+    config = builtin_tools(
         collab=CollabToolsConfig(),
         image_generation=ImageGenerationToolConfig(),
     )

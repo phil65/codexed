@@ -87,7 +87,12 @@ async with CodexClient() as client:
 
 ```python
 from codexed import CodexClient, HttpMcpServer, StdioMcpServer
-from codexed.models.tool_config import ShellToolConfig, WebSearchToolConfig
+from codexed.models.tool_config import (
+    ApplyPatchToolConfig,
+    McpResourceToolsConfig,
+    ShellToolConfig,
+    WebSearchToolConfig,
+)
 
 mcp_servers = {
     "docs": HttpMcpServer(url="http://localhost:8000/mcp"),
@@ -98,9 +103,26 @@ async with CodexClient(mcp_servers=mcp_servers) as client:
     client.set_auto_approve()  # or pass on_approval=... / on_user_input=... to CodexClient
     session = await client.thread_start(
         cwd=".",
-        tools=[ShellToolConfig(), WebSearchToolConfig()],  # [] disables all builtin tools
+        # The only builtin tools the model gets. Codex cannot turn off the last two.
+        tools=[
+            ShellToolConfig(),
+            WebSearchToolConfig(),
+            ApplyPatchToolConfig(),
+            McpResourceToolsConfig(),
+        ],
     )
 ```
+
+`tools` restricts Codex's builtin tools; without it the model gets Codex's defaults.
+
+- Codex has no switch for `apply_patch` and the MCP resource tools. A list without them
+  raises a `ValueError` instead of leaving them on unnoticed. The sandbox limits what
+  `apply_patch` can change.
+- Tools of MCP servers, apps and plugins are not affected, also those of the user's Codex
+  config. Turn them off with e.g. `config={"features": {"apps": False, "plugins": False}}`.
+- Codex does not store the list with the thread: pass `tools` to `thread_resume` and
+  `fork` too.
+- For a thread without any builtin tool, use `isolated_dynamic_tools=True`.
 
 ### Realtime voice (WebRTC)
 

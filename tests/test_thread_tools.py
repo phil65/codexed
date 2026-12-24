@@ -1,0 +1,75 @@
+"""The builtin tools of a thread: what thread_start / thread_resume / thread_fork send."""
+
+from typing import TYPE_CHECKING, Any
+
+from pydantic import ValidationError
+import pytest
+
+from codexed import CodexClient, Session
+from codexed.models import (
+    ApplyPatchToolConfig,
+    McpResourceToolsConfig,
+    ThreadResponse,
+    ToolConfig,
+    WebSearchToolConfig,
+)
+
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
+
+
+TOOLS: list[ToolConfig] = [
+    WebSearchToolConfig(mode="live"),
+    ApplyPatchToolConfig(),
+    McpResourceToolsConfig(),
+]
+
+
+def fake_client() -> tuple[CodexClient, list[tuple[str, dict[str, Any]]]]:
+    client = CodexClient()
+    sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def send_request(method: str, params: BaseModel | None = None, **_: Any) -> Any:
+        sent.append((method, params.model_dump(by_alias=True, exclude_none=True) if params else {}))
+        return {"status": "unsubscribed"} if method == "thread/unsubscribe" else {}
+
+    client.dispatch.send_request = send_request  # type: ignore[method-assign]
+    return client, sent
+
+
+async def test_a_list_turns_off_the_other_tools() -> None:
+    client, sent = fake_client()
+    with pytest.raises(ValidationError):  # empty fake responses, only the params matter
+        await client.thread_start(tools=TOOLS)
+    with pytest.raises(ValidationError):
+        await client.thread_resume("thread-1", tools=TOOLS)
+    with pytest.raises(ValidationError):
+        await client.thread_fork("thread-1", tools=TOOLS)
+    assert [method for method, _ in sent] == ["thread/start", "thread/resume", "thread/fork"]
+    for _, params in sent:
+        assert params["config"]["web_search"] == "live"
+        assert params["config"]["features"]["shell_tool"] is False
+        assert params["config"]["agents"] == {"enabled": False}
+
+
+async def test_nothing_is_started_with_tools_codex_cannot_restrict() -> None:
+    client, sent = fake_client()
+    with pytest.raises(ValueError, match="Codex has no switch"):
+        await client.thread_start(tools=[])
+    assert sent == []
+
+
+async def test_resume_with_tools_needs_an_unloaded_thread() -> None:
+    """Codex ignores the config of a thread/resume for a thread that is loaded."""
+    client, sent = fake_client()
+    client._active_threads.add("thread-1")
+    with pytest.raises(ValueError, match="Codex ignores tools for thread thread-1"):
+        await client.thread_resume("thread-1", tools=TOOLS)
+    assert sent == []
+
+    response = ThreadResponse.model_construct(thread=type("T", (), {"id": "thread-1"})())
+    await Session(client, response).unsubscribe()
+    with pytest.raises(ValidationError):
+        await client.thread_resume("thread-1", tools=TOOLS)
+    assert [method for method, _ in sent] == ["thread/unsubscribe", "thread/resume"]

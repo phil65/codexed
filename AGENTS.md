@@ -63,7 +63,8 @@ Models (`src/codexed/models/`):
   discriminated on `method`. Every event's payload is in **`params`** (not `data`).
 - `event_data.py`, `thread_item.py`, `misc.py`, `responses.py`, `request_params.py`: hand-written
   models that override or extend generated ones. `models/__init__.py` re-exports everything.
-- `tool_config.py`: builtin tool configs (`ToolConfig` union, `tools_to_config_dict`),
+- `tool_config.py`: builtin tool configs (`ToolConfig` union, `tools_to_config_dict`: an
+  allowlist; its docstring lists what Codex enforces, check it against new codex-cli versions),
   `mcp_server.py`: `StdioMcpServer` / `HttpMcpServer` (+ `to_config_toml`).
 - `base.py`: `CodexBaseModel` (camelCase aliases, `populate_by_name`; `extra="forbid"` when
   pytest is imported, `"ignore"` otherwise).

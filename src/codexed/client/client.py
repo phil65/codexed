@@ -285,9 +285,12 @@ class CodexClient:
             approvals_reviewer: Where approval requests are routed for review
             sandbox: Sandbox mode for file operations
             config: Additional configuration overrides
-            tools: Builtin tool configurations. ``None`` uses server defaults,
-                an empty list disables all tools, a populated list enables
-                exactly those tools. Merged into ``config``.
+            tools: The builtin tools the model may use. ``None`` uses server defaults, a list
+                enables exactly those tools. Codex cannot turn off apply_patch and the MCP
+                resource tools: a list without them raises a ``ValueError``. MCP servers, apps
+                and plugins are not affected (see ``codexed.models.tool_config``). Applies
+                until the thread is unloaded: pass it again to `thread_resume` and
+                `thread_fork`. Merged into ``config``, whose entries win.
             code_mode: Enable experimental code mode feature flag
             service_name: Optional service name
             service_tier: Service tier
@@ -382,7 +385,10 @@ class CodexClient:
             approvals_reviewer: Where approval requests are routed for review
             sandbox: Sandbox mode override
             config: Additional configuration overrides
-            tools: Builtin tool configurations override
+            tools: The builtin tools the model may use, see `thread_start`. ``None`` uses
+                server defaults, not the tools the thread was started with. Codex only applies
+                it when it loads the thread: a ``ValueError`` if this client has it loaded,
+                no effect if another client has.
             code_mode: Enable experimental code mode feature flag
             service_tier: Service tier
             personality: Personality override
@@ -397,6 +403,11 @@ class CodexClient:
         """
         from codexed.client.session import Session
 
+        if tools is not None and thread_id in self._active_threads:
+            raise ValueError(
+                f"Codex ignores tools for thread {thread_id}, which is loaded already: "
+                "unsubscribe its session first, or pass the tools to thread_start / thread_fork"
+            )
         cfg = merge_config(
             config,
             tools,
@@ -468,7 +479,8 @@ class CodexClient:
             approvals_reviewer: Where approval requests are routed for review
             sandbox: Sandbox mode for forked thread
             config: Additional configuration overrides
-            tools: Builtin tool configurations for forked thread
+            tools: The builtin tools the model may use, see `thread_start`. ``None`` uses
+                server defaults, not the tools of the source thread.
             code_mode: Enable experimental code mode feature flag
             service_tier: Service tier
             ephemeral: If true, forked thread is not persisted

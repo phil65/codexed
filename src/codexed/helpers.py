@@ -15,6 +15,15 @@ def kebab_to_camel(s: str) -> str:
     return parts[0] + "".join(p.capitalize() for p in parts[1:])
 
 
+def _merge(defaults: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """Merge nested tables into a new dict; entries of ``overrides`` win."""
+    merged = {**defaults, **overrides}
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(default := defaults.get(key), dict):
+            merged[key] = _merge(default, value)
+    return merged
+
+
 def merge_config(
     config: dict[str, Any] | None,
     tools: list[ToolConfig] | None,
@@ -39,12 +48,7 @@ def merge_config(
     if mcp_elicitation_for_approvals:
         features["tool_call_mcp_elicitation"] = True
     if tools is not None:
-        tool_config = tools_to_config_dict(tools)
-        for key, value in tool_config.items():
-            if key not in merged:
-                merged[key] = value
-            elif isinstance(value, dict) and isinstance(merged[key], dict):
-                merged[key] = {**value, **merged[key]}
+        merged = _merge(tools_to_config_dict(tools), merged)
     if mcp_servers:
         servers = merged["mcp_servers"] = dict(merged.get("mcp_servers") or {})
         for name, srv in mcp_servers.items():

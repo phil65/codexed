@@ -7,6 +7,22 @@ so that ``list[ToolConfig]`` can be used as a typed parameter.
 A ``BuiltinToolsConfig`` convenience model groups all tools with named fields,
 while :func:`tools_to_config_dict` converts an arbitrary ``list[ToolConfig]``
 into the ``config`` dict accepted by ``ThreadStartParams``.
+
+A list is an allowlist, checked against codex-cli 0.180.0:
+
+- **Turned off unless listed**: shell, web search, image generation, view image, plan,
+  multi-agent tools, user input requests, permission requests, tool (plugin) suggestions,
+  and the tools without a config of their own: thread goals, ``sleep``, the dedicated memory
+  tools, the agent message board and Codex's own settings tools.
+- **Cannot be turned off**: apply_patch (the model decides whether it is offered) and the MCP
+  resource tools (offered with any MCP server or code mode). A list without them raises a
+  ``ValueError``.
+- **Never offered**: js_repl, agent jobs, artifacts, grep_files, read_file and list_dir.
+  Their configs only matter for older Codex versions.
+- **Not restricted**: tools of MCP servers, apps (connectors) and plugins, also those from the
+  user's Codex config, and dynamic tools. Helpers that only reach the tools above
+  or the conversation can remain as well: ``tool_search``, the code mode ``exec`` / ``wait``,
+  the clock and messages to the user.
 """
 
 from typing import Annotated, Any, Literal, assert_never
@@ -42,7 +58,12 @@ class ShellToolConfig(_ToolConfigBase):
 
 
 class ApplyPatchToolConfig(_ToolConfigBase):
-    """Configuration for the apply_patch tool."""
+    """Configuration for the apply_patch tool.
+
+    Codex has no switch for this tool: a list of tools must include it. The sandbox and the
+    approval policy decide what it may change (nothing with ``sandbox="read-only"`` and
+    ``approval_policy="never"``).
+    """
 
     type: Literal["apply_patch"] = "apply_patch"
 
@@ -61,7 +82,7 @@ class WebSearchToolConfig(_ToolConfigBase):
     type: Literal["web_search"] = "web_search"
 
     mode: WebSearchMode | None = None
-    """Search mode."""
+    """Search mode (None: the mode of the Codex config)."""
 
     context_size: WebSearchContextSize | None = None
     """Amount of context returned from search results."""
@@ -240,6 +261,9 @@ class McpResourceToolsConfig(_ToolConfigBase):
 
     Controls ``list_mcp_resources``, ``list_mcp_resource_templates``,
     and ``read_mcp_resource``.
+
+    Codex has no switch for these tools (it offers them with any MCP server): a list of
+    tools must include them.
     """
 
     type: Literal["mcp_resources"] = "mcp_resources"
@@ -278,24 +302,38 @@ ToolConfig = Annotated[
 # ===========================================================================
 
 
-def _disable_all_tools() -> dict[str, Any]:
-    """Return config dict that disables all builtin tools."""
+_ALWAYS_ON = (ApplyPatchToolConfig, McpResourceToolsConfig)
+"""Tools Codex has no switch for."""
+
+
+def _tools_off() -> dict[str, Any]:
+    """Return a config dict that turns off every builtin tool Codex has a switch for."""
     return {
         "features": {
             "shell_tool": False,
+            "view_image": False,
             "image_generation": False,
             "js_repl": False,
             "multi_agent": False,
+            "multi_agent_v2": False,
+            "agent_message_board": False,
             "enable_fanout": False,
             "request_permissions_tool": False,
             "code_mode": False,
             "artifact": False,
             "tool_suggest": False,
+            "goals": False,
+            "sleep_tool": False,
+            "config_tools": False,
         },
-        "include_apply_patch_tool": False,
         "web_search": "disabled",
+        # Wins over the multi-agent version of the model, unlike the feature flags.
+        "agents": {"enabled": False},
+        "memories": {"dedicated_tools": False},
         "tools": {
-            "view_image": False,
+            "view_image": False,  # Older Codex versions, now a feature
+            "update_plan": {"enabled": False},
+            "experimental_request_user_input": {"enabled": False},
         },
     }
 
@@ -303,23 +341,31 @@ def _disable_all_tools() -> dict[str, Any]:
 def tools_to_config_dict(tools: list[ToolConfig]) -> dict[str, Any]:
     """Convert a list of tool configs into the ``config`` dict for ``ThreadStartParams``.
 
-    Each tool config contributes its settings to the appropriate config keys.
-    An empty list explicitly disables all builtin tools.
+    The list is an allowlist: builtin tools that are not in it are turned off. See the
+    module docstring for what that covers.
 
     Example::
 
-        config = tools_to_config_dict([])  # disable all tools
         config = tools_to_config_dict([    # enable only these
             WebSearchToolConfig(mode="live", context_size="high"),
-            JsReplToolConfig(),
+            ApplyPatchToolConfig(),        # Codex cannot turn these two off
+            McpResourceToolsConfig(),
         ])
-    """
-    if not tools:
-        return _disable_all_tools()
 
-    features: dict[str, bool] = {}
-    config: dict[str, Any] = {}
-    tools_section: dict[str, Any] = {}
+    Raises:
+        ValueError: The list lacks a tool that Codex cannot turn off.
+    """
+    if missing := [t.__name__ for t in _ALWAYS_ON if not any(isinstance(i, t) for i in tools)]:
+        raise ValueError(
+            "Codex has no switch to turn off the tools of "
+            f"{' and '.join(missing)}: add {', '.join(f'{name}()' for name in missing)} to the "
+            "tools if the model may have them, and limit apply_patch with the sandbox. "
+            "For a thread without any builtin tool, use isolated_dynamic_tools=True instead."
+        )
+
+    config = _tools_off()
+    features: dict[str, Any] = config["features"]
+    tools_section: dict[str, Any] = config["tools"]
     experimental_tools: list[str] = []
 
     for tool in tools:
@@ -349,6 +395,8 @@ def tools_to_config_dict(tools: list[ToolConfig]) -> dict[str, Any]:
             ):
                 if mode is not None:
                     config["web_search"] = mode
+                else:
+                    del config["web_search"]
                 ws_config: dict[str, Any] = {}
                 if context_size is not None:
                     ws_config["context_size"] = context_size
@@ -363,13 +411,22 @@ def tools_to_config_dict(tools: list[ToolConfig]) -> dict[str, Any]:
                 features["image_generation"] = True
 
             case ViewImageToolConfig():
+                features["view_image"] = True
                 tools_section["view_image"] = True
+
+            case PlanToolConfig():
+                tools_section["update_plan"] = {"enabled": True}
+
+            case RequestUserInputToolConfig():
+                tools_section["experimental_request_user_input"] = {"enabled": True}
 
             case JsReplToolConfig():
                 features["js_repl"] = True
 
             case CollabToolsConfig():
                 features["multi_agent"] = True
+                features.pop("multi_agent_v2", None)  # The model or the user's config decides
+                config["agents"] = {"enabled": True}
 
             case AgentJobsToolsConfig():
                 features["enable_fanout"] = True
@@ -392,18 +449,9 @@ def tools_to_config_dict(tools: list[ToolConfig]) -> dict[str, Any]:
             case ListDirToolConfig():
                 experimental_tools.append("list_dir")
 
-            case (
-                PlanToolConfig()
-                | RequestUserInputToolConfig()
-                | ToolSearchToolConfig()
-                | McpResourceToolsConfig()
-            ):
-                pass  # No config keys to emit for these currently
+            case ToolSearchToolConfig() | McpResourceToolsConfig():
+                pass  # No config keys: Codex offers these when there is something to find
 
-    if features:
-        config["features"] = features
-    if tools_section:
-        config["tools"] = tools_section
     if experimental_tools:
         config["experimental_supported_tools"] = experimental_tools
 
@@ -427,7 +475,8 @@ class BuiltinToolsConfig(BaseModel):
 
         tools = BuiltinToolsConfig(
             web_search=WebSearchToolConfig(mode="live", context_size="high"),
-            js_repl=JsReplToolConfig(),
+            apply_patch=ApplyPatchToolConfig(),
+            mcp_resources=McpResourceToolsConfig(),
         )
         params = ThreadStartParams(config=tools.to_config_dict())
     """
@@ -483,8 +532,12 @@ class BuiltinToolsConfig(BaseModel):
     def to_config_dict(self) -> dict[str, Any]:
         """Serialize into a flat config dict for ``ThreadStartParams.config``.
 
-        Only explicitly set tools are included. An empty ``BuiltinToolsConfig``
+        Only explicitly set tools are enabled, the others are turned off (see
+        :func:`tools_to_config_dict`). An empty ``BuiltinToolsConfig``
         produces an empty dict (server defaults preserved).
+
+        Raises:
+            ValueError: A tool that Codex cannot turn off is not set.
         """
         tool_list = self.to_tool_list()
         if not tool_list:
