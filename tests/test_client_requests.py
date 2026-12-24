@@ -8,6 +8,7 @@ import pytest
 from codexed import CodexClient
 from codexed.client.session import Session
 from codexed.models import (
+    ConfigEdit,
     FunctionCallResponseItem,
     GuardianRootEvidence,
     GuardianRootEvidenceMessageUser,
@@ -449,3 +450,29 @@ def test_realtime_item_with_both_spellings() -> None:
     }
     event = codex_event_adapter.validate_python(data)
     assert codex_event_adapter.dump_python(event, by_alias=True, exclude_unset=True) == data
+
+
+async def test_config_write_sends_null_to_remove_a_key() -> None:
+    written = {"filePath": "/c.toml", "status": "ok", "version": "1"}
+    client, sent = fake_client({"config/value/write": written, "config/batchWrite": written})
+    await client.config_value_write("model", None, "replace")
+    await client.config_value_write("model", "m", "replace")
+    edits = [
+        ConfigEdit(key_path="model", value=None, merge_strategy="replace"),
+        ConfigEdit(key_path="features.goals", value=False, merge_strategy="upsert"),
+    ]
+    await client.config_batch_write(edits)
+    write = {"keyPath": "model", "mergeStrategy": "replace"}
+    assert sent == [
+        ("config/value/write", {**write, "value": None}),
+        ("config/value/write", {**write, "value": "m"}),
+        (
+            "config/batchWrite",
+            {
+                "edits": [
+                    {**write, "value": None},
+                    {"keyPath": "features.goals", "mergeStrategy": "upsert", "value": False},
+                ]
+            },
+        ),
+    ]

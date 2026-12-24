@@ -78,6 +78,8 @@ from codexed.models.misc import (
     TurnData,
 )
 from codexed.models.request_params import (
+    ConfigBatchWriteParams,
+    ConfigValueWriteParams,
     HazelnutScope,
     ProductSurface,
     CommandApprovalKind,
@@ -304,7 +306,6 @@ from codexed.models.v2_protocol import (
     ReviewTarget,
     TurnStartParams,
     TurnSteerParams,
-    ConfigBatchWriteParams,
     ThreadListParams,
     FeedbackUploadResponse,
     LoginAccountParams,
@@ -350,7 +351,6 @@ from codexed.models.v2_protocol import (
     TurnPlanUpdatedMessage,
     WindowsWorldWritableWarningMessage,
     CommitReviewTarget,
-    ConfigValueWriteParams,
     CustomReviewTarget,
     UncommittedChangesReviewTarget,
     ActiveThreadStatus,
