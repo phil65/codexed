@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+# websockets logs all headers (with the auth token) and the start of all frames at DEBUG.
+websocket_logger = logging.getLogger(f"{__name__}.websockets")
+websocket_logger.addFilter(lambda record: record.levelno > logging.DEBUG)
 
 
 STDOUT_LINE_LIMIT = 10 * 1024 * 1024
@@ -116,7 +119,13 @@ class StdioTransport:
             config_str = server_config.to_config_toml(server_name)
             cmd.extend(["--config", config_str])
 
-        logger.info("Starting Codex app-server: %s", " ".join(cmd))
+        # Names only: the config strings contain the headers and env values of the servers.
+        logger.info(
+            "Starting Codex app-server: %s (profile: %s, MCP servers: %s)",
+            self._command,
+            self._profile,
+            ", ".join(self._mcp_servers) or None,
+        )
         try:
             self._channel = StdioChannel.spawn(
                 cmd,
@@ -219,7 +228,9 @@ class WebSocketTransport:
         if self._auth_token:
             headers["Authorization"] = f"Bearer {self._auth_token}"
 
-        self._ws = await websockets.connect(self._url, additional_headers=headers)
+        self._ws = await websockets.connect(
+            self._url, additional_headers=headers, logger=websocket_logger
+        )
 
     async def stop(self) -> None:
         if self._ws is None:

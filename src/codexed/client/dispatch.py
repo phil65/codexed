@@ -211,7 +211,7 @@ class Dispatch:
             case {"method": _}:
                 await self._on_notification(message["method"], message.get("params") or {})
             case _:
-                raise TypeError(f"Unknown message shape {message}")
+                raise TypeError(f"Unknown message shape with the keys {sorted(message)}")
 
     def cancel_server_request(self, request_id: int | str) -> bool:
         """Cancel the handler of a server request the server no longer waits for.

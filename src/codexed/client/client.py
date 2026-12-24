@@ -157,7 +157,10 @@ class CodexClient:
             profile: Optional Codex profile to use
             env_vars: Optional environment variables to set for the Codex process.
             mcp_servers: Optional MCP servers to inject programmatically.
-                Keys are server names, values are server configurations.
+                Keys are server names, values are server configurations. They are passed
+                on the command line of the app-server, which other users of the machine can
+                usually read: use ``bearer_token_env_var`` for secrets, or pass the servers
+                per thread (``thread_start(mcp_servers=...)``).
             on_approval: Handler for all approval requests
                 (command execution, file change, additional permissions).
             on_user_input: Handler for tool user input requests.

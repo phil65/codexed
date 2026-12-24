@@ -2,10 +2,14 @@
 
 import json
 import re
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from mcp.types import BlobResourceContents, TextResourceContents
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 ResourceContents = TextResourceContents | BlobResourceContents
@@ -22,7 +26,13 @@ type ToolApprovalMode = Literal["auto", "prompt", "writes", "approve"]
 
 
 class _McpServer(BaseModel):
-    """Settings every kind of MCP server has."""
+    """Settings every kind of MCP server has.
+
+    ``env`` and ``http_headers`` usually hold secrets: repr and validation errors leave out
+    their values.
+    """
+
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     enabled: bool = True
     default_tools_approval_mode: ToolApprovalMode | None = None
@@ -35,6 +45,13 @@ class _McpServer(BaseModel):
     """How long the server may take to start and list its tools."""
     tool_timeout_sec: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     """How long a tool call may take."""
+
+    def __repr_args__(self) -> Iterable[tuple[str | None, Any]]:
+        for name, value in super().__repr_args__():
+            if name in ("env", "http_headers") and value:
+                yield name, dict.fromkeys(value, "***")
+            else:
+                yield name, value
 
     def to_config_toml(self, name: str) -> str:
         """The ``mcp_servers`` entry as a ``--config`` override."""
@@ -78,7 +95,7 @@ def _toml_value(value: Any) -> str:
             items = (f"{_toml_key(key)} = {_toml_value(item)}" for key, item in value.items())
             return f"{{{', '.join(items)}}}"
         case _:
-            raise TypeError(f"Not a config value: {value!r}")
+            raise TypeError(f"Not a config value: {type(value).__name__}")
 
 
 def _toml_key(key: str) -> str:
