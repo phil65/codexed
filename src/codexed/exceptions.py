@@ -15,6 +15,8 @@ JSONRPC_INVALID_PARAMS = -32602
 JSONRPC_INTERNAL_ERROR = -32603
 JSONRPC_SERVER_ERROR_MIN = -32099
 JSONRPC_SERVER_ERROR_MAX = -32000
+# Codex rejects a request because its queue is full (without error data)
+CODEX_SERVER_OVERLOADED = -32001
 
 
 class CodexError(Exception):
@@ -103,21 +105,26 @@ def _contains_retry_limit_text(message: str) -> bool:
     return "retry limit" in lowered or "too many failed attempts" in lowered
 
 
+def _is_overloaded_code(value: str) -> bool:
+    """Whether an error info string means overload (camelCase in v2, snake_case before)."""
+    return value.replace("_", "").lower() == "serveroverloaded"
+
+
 def _is_server_overloaded(data: Any) -> bool:  # noqa: PLR0911
     """Check recursively whether error data indicates server overload."""
     if data is None:
         return False
 
     if isinstance(data, str):
-        return data.lower() == "server_overloaded"
+        return _is_overloaded_code(data)
 
     if isinstance(data, dict):
         direct = data.get("codex_error_info") or data.get("codexErrorInfo") or data.get("errorInfo")
-        if isinstance(direct, str) and direct.lower() == "server_overloaded":
+        if isinstance(direct, str) and _is_overloaded_code(direct):
             return True
         if isinstance(direct, dict):
             for value in direct.values():
-                if isinstance(value, str) and value.lower() == "server_overloaded":
+                if isinstance(value, str) and _is_overloaded_code(value):
                     return True
         for value in data.values():
             if _is_server_overloaded(value):
@@ -156,7 +163,7 @@ def map_jsonrpc_error(  # noqa: PLR0911
         return InternalRpcError(code, message, data)
 
     if JSONRPC_SERVER_ERROR_MIN <= code <= JSONRPC_SERVER_ERROR_MAX:
-        if _is_server_overloaded(data):
+        if code == CODEX_SERVER_OVERLOADED or _is_server_overloaded(data):
             if _contains_retry_limit_text(message):
                 return RetryLimitExceededError(code, message, data)
             return ServerBusyError(code, message, data)
