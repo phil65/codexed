@@ -4,10 +4,11 @@ import asyncio
 import logging
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 import pytest
 
 from codexed import CodexClient, Session, TurnFailedError
+from codexed.client.session import _to_strict_json_schema
 from codexed.models import ThreadResponse
 
 
@@ -378,6 +379,17 @@ async def test_output_schema_dict_is_passed_through_unchanged() -> None:
     async for _ in session.turn_stream("q", output_schema=raw_schema):
         pass
     assert sent[0]["outputSchema"] == raw_schema
+
+
+async def test_strict_schema_of_a_recursive_model_has_no_ref_with_siblings() -> None:
+    class Node(BaseModel):
+        name: str
+        parent: Node = Field(description="Where it is")
+
+    schema = _to_strict_json_schema(TypeAdapter(Node).json_schema())
+    parent = schema["properties"]["parent"]
+    assert parent["description"] == "Where it is"
+    assert parent["properties"]["parent"] == {"$ref": "#/$defs/Node"}
 
 
 async def test_output_schema_with_arbitrary_mapping_raises_value_error() -> None:

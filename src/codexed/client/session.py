@@ -141,7 +141,9 @@ def _ensure_strict_node(
     node.pop("default", None)
 
     ref = node.get("$ref")
-    if isinstance(ref, str) and len(node) > 1 and ref not in seen_refs:
+    if isinstance(ref, str) and len(node) > 1:
+        if ref in seen_refs:  # Recursive model: nothing to inline, but no siblings either
+            return {"$ref": ref}
         resolved = copy.deepcopy(_resolve_json_pointer(root, ref))
         siblings = {k: v for k, v in node.items() if k != "$ref"}
         merged = {**resolved, **siblings}
