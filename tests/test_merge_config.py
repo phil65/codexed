@@ -72,6 +72,46 @@ def test_tools_restrict_next_to_other_settings_of_the_same_tables() -> None:
     }
 
 
+def test_dotted_keys_are_written_into_the_tables_that_are_sent() -> None:
+    config = {
+        "features.shell_tool": True,
+        "features.code_mode": False,
+        "features.tool_call_mcp_elicitation": False,
+        "mcp_servers": {"mine": {"url": "x"}},
+        "mcp_servers.extra.enabled": False,
+        "mcp_servers.mine.url": "y",
+        "model": "m",
+    }
+    before = copy.deepcopy(config)
+    merged = merge_config(
+        config,
+        ALWAYS_ON,
+        True,
+        {"extra": HttpMcpServer(url="u")},
+        mcp_elicitation_for_approvals=True,
+    )
+    assert config == before
+    assert merged is not None
+    assert not [key for key in merged if "." in key]
+    assert merged["features"]["shell_tool"] is True  # wins over the list of tools
+    assert merged["features"]["code_mode"] is True  # explicit parameters win over the config
+    assert merged["features"]["tool_call_mcp_elicitation"] is True
+    assert merged["mcp_servers"] == {
+        "mine": {"url": "y"},
+        "extra": {"url": "u", "enabled": False},
+    }
+    assert merged["model"] == "m"
+
+
+def test_dotted_keys_of_tables_that_are_not_sent_stay_as_they_are() -> None:
+    """As a table, `mcp_servers` would replace the servers given on the command line."""
+    config = {"mcp_servers.docs.enabled": False}
+    assert merge_config(config, None, None) == {
+        "features": {"realtime_conversation": True},
+        "mcp_servers.docs.enabled": False,
+    }
+
+
 def test_mcp_elicitation_for_approvals_false_sets_default_without_overriding_config() -> None:
     merged = merge_config(None, None, None, mcp_elicitation_for_approvals=False)
     assert merged is not None

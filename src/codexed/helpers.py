@@ -24,6 +24,16 @@ def _merge(defaults: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any
     return merged
 
 
+def _set_path(table: dict[str, Any], path: list[str], value: Any) -> None:
+    """Set the value at ``path``; the tables on the way are copied, not written to."""
+    *parents, key = path
+    for parent in parents:
+        child = table.get(parent)
+        table[parent] = dict(child) if isinstance(child, dict) else {}
+        table = table[parent]
+    table[key] = value
+
+
 def merge_config(
     config: dict[str, Any] | None,
     tools: list[ToolConfig] | None,
@@ -37,16 +47,18 @@ def merge_config(
     ``config`` win over the defaults, tools and MCP servers; ``code_mode`` and
     ``mcp_elicitation_for_approvals=True`` are explicit and win over ``config``, while
     ``mcp_elicitation_for_approvals=False`` acts as a default that ``config`` can override.
+
+    ``config`` may have dotted keys (``{"features.shell_tool": False}``). They are written into
+    their table if that is sent as well: Codex applies the entries in random order, and a table
+    replaces what a dotted key has set in it.
     """
-    merged = dict(config) if config else {}
+    entries = config or {}
+    dotted = {key: value for key, value in entries.items() if "." in key}
+    merged = {key: value for key, value in entries.items() if key not in dotted}
     # Copies of the tables filled in below: never write into the caller's dicts.
     features = merged["features"] = dict(merged.get("features") or {})
-    if code_mode is not None:
-        features["code_mode"] = code_mode
     features.setdefault("realtime_conversation", True)
-    if mcp_elicitation_for_approvals is True:
-        features["tool_call_mcp_elicitation"] = True
-    elif mcp_elicitation_for_approvals is False:
+    if mcp_elicitation_for_approvals is False:
         features.setdefault("tool_call_mcp_elicitation", False)
     if tools is not None:
         merged = _merge(tools_to_config_dict(tools), merged)
@@ -54,4 +66,11 @@ def merge_config(
         servers = merged["mcp_servers"] = dict(merged.get("mcp_servers") or {})
         for name, srv in mcp_servers.items():
             servers.setdefault(name, srv.model_dump(exclude_none=True))
+    for key, value in dotted.items():
+        path = key.split(".")
+        _set_path(merged, path if path[0] in merged else [key], value)
+    if code_mode is not None:
+        merged["features"]["code_mode"] = code_mode
+    if mcp_elicitation_for_approvals is True:
+        merged["features"]["tool_call_mcp_elicitation"] = True
     return merged or None
