@@ -166,13 +166,15 @@ class CodexClient:
             on_user_input: Handler for tool user input requests.
             on_dynamic_tool_call: Handler for dynamic tool call requests.
             on_mcp_elicitation: Handler for MCP elicitation requests.
-            mcp_elicitation_for_approvals: If True, enables the Codex
-                ``tool_call_mcp_elicitation`` feature flag which routes MCP tool
-                approval prompts through ``mcpServer/elicitation/request`` instead
-                of ``item/tool/requestUserInput``.  Requires *on_mcp_elicitation*
-                to handle approvals (the schema is empty; context is in ``_meta``).
-                Default is False because the default elicitation handler auto-declines,
-                which would break MCP tool approvals.
+            mcp_elicitation_for_approvals: If True, explicitly enables the Codex
+                ``tool_call_mcp_elicitation`` feature flag so MCP tool approval prompts
+                go through ``mcpServer/elicitation/request`` (empty schema; context is in
+                ``_meta``). When False (the default), ``tool_call_mcp_elicitation`` is
+                left at Codex's default whenever an elicitation handler is registered
+                (via *on_mcp_elicitation*, ``register_handler``, or
+                ``set_auto_approve()``), and turned off (unless ``config`` sets it) when
+                no elicitation handler is registered so ``on_user_input`` receives MCP
+                tool approvals instead.
             transport: Pre-configured transport instance. If provided,
                 ``codex_command``, ``profile``, ``env_vars``, and ``mcp_servers``
                 are ignored (they are only used to build the default
@@ -245,6 +247,13 @@ class CodexClient:
     async def __aexit__(self, *_args: object) -> None:
         """Async context manager exit - stops the app-server."""
         await self.dispatch.stop()
+
+    def _effective_mcp_elicitation_for_approvals(self) -> bool | None:
+        if self._mcp_elicitation_for_approvals:
+            return True
+        if SERVER_REQUEST_MCP_ELICITATION in self._server_request_handlers:
+            return None
+        return False
 
     # ========================================================================
     # Thread lifecycle methods
@@ -323,7 +332,7 @@ class CodexClient:
             tools,
             code_mode,
             mcp_servers,
-            mcp_elicitation_for_approvals=self._mcp_elicitation_for_approvals,
+            mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
         )
         params = ThreadStartParams(
             cwd=cwd,
@@ -416,7 +425,7 @@ class CodexClient:
             tools,
             code_mode,
             mcp_servers,
-            mcp_elicitation_for_approvals=self._mcp_elicitation_for_approvals,
+            mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
         )
         params = ThreadResumeParams(
             thread_id=thread_id,
@@ -515,7 +524,7 @@ class CodexClient:
             tools,
             code_mode,
             mcp_servers,
-            mcp_elicitation_for_approvals=self._mcp_elicitation_for_approvals,
+            mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
         )
         params = ThreadForkParams(
             thread_id=thread_id,

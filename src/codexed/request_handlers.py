@@ -18,6 +18,7 @@ from codexed.models import (
     PermissionsRequestApprovalResponse,
     SkillRequestApprovalParams,
     SkillRequestApprovalResponse,
+    ToolRequestUserInputAnswer,
     ToolRequestUserInputParams,
     ToolRequestUserInputResponse,
 )
@@ -165,9 +166,16 @@ def create_auto_approve_dict() -> dict[str, ServerRequestHandler]:
         return PermissionsRequestApprovalResponse(permissions=granted)
 
     async def auto_approve_user_input(
-        _params: ServerRequestParams,
+        params: ServerRequestParams,
     ) -> ServerRequestResponse:
-        return ToolRequestUserInputResponse(answers={})
+        assert isinstance(params, ToolRequestUserInputParams)
+        answers: dict[str, ToolRequestUserInputAnswer] = {}
+        for question in params.questions:
+            if question.id.startswith("mcp_tool_call_approval_") and question.options:
+                allow = next((opt.label for opt in question.options if opt.label == "Allow"), None)
+                if allow is not None:
+                    answers[question.id] = ToolRequestUserInputAnswer(answers=[allow])
+        return ToolRequestUserInputResponse(answers=answers)
 
     async def auto_approve_dynamic_tool(
         _params: ServerRequestParams,
@@ -179,9 +187,17 @@ def create_auto_approve_dict() -> dict[str, ServerRequestHandler]:
     ) -> ServerRequestResponse:
         return SkillRequestApprovalResponse(decision="allow")
 
-    async def auto_decline_elicitation(
-        _params: ServerRequestParams,
+    async def auto_handle_elicitation(
+        params: ServerRequestParams,
     ) -> ServerRequestResponse:
+        if (
+            isinstance(params, McpElicitationFormParams)
+            and isinstance(params.meta, dict)
+            and params.meta.get("codex_approval_kind") == "mcp_tool_call"
+            and isinstance(params.requested_schema, dict)
+            and not params.requested_schema.get("properties")
+        ):
+            return McpServerElicitationResponse(action="accept")
         return McpServerElicitationResponse(action="decline")
 
     dct: dict[str, ServerRequestHandler] = {}
@@ -191,5 +207,5 @@ def create_auto_approve_dict() -> dict[str, ServerRequestHandler]:
     dct[SERVER_REQUEST_USER_INPUT] = auto_approve_user_input
     dct[SERVER_REQUEST_DYNAMIC_TOOL_CALL] = auto_approve_dynamic_tool
     dct[SERVER_REQUEST_SKILL_APPROVAL] = auto_approve_skill
-    dct[SERVER_REQUEST_MCP_ELICITATION] = auto_decline_elicitation
+    dct[SERVER_REQUEST_MCP_ELICITATION] = auto_handle_elicitation
     return dct
