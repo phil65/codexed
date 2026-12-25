@@ -156,7 +156,14 @@ class RealtimeSession:
         """The ``thread/realtime/start`` parameters this session sends."""
         return self._params
 
+    def _unregister_queue(self) -> None:
+        if self._client._realtime_queues.get(self._queue_key) is self._queue:
+            del self._client._realtime_queues[self._queue_key]
+
     async def __aenter__(self) -> Self:
+        if self._queue_key in self._client._realtime_queues:
+            msg = f"a realtime session is already open on thread {self._thread_id}"
+            raise RealtimeError(msg, thread_id=self._thread_id)
         self._client._realtime_queues[self._queue_key] = self._queue
         try:
             try:
@@ -171,7 +178,7 @@ class RealtimeSession:
                 await self._stop_quietly()  # don't leave a half-started session on the thread
                 raise
         except BaseException:
-            self._client._realtime_queues.pop(self._queue_key, None)
+            self._unregister_queue()
             raise
         return self
 
@@ -214,7 +221,10 @@ class RealtimeSession:
         exc_tb: TracebackType | None,
     ) -> None:
         try:
-            if not self._closed:
+            if (
+                not self._closed
+                and self._client._realtime_queues.get(self._queue_key) is self._queue
+            ):
                 params = ThreadRealtimeStopParams(thread_id=self._thread_id)
                 await self._client.dispatch.send_request("thread/realtime/stop", params)
                 # Drain until we get the closed notification (bounded: it may never come)
@@ -226,7 +236,7 @@ class RealtimeSession:
         except Exception:
             logger.debug("Error during realtime cleanup", exc_info=True)
         finally:
-            self._client._realtime_queues.pop(self._queue_key, None)
+            self._unregister_queue()
 
     def __aiter__(self) -> AsyncIterator[CodexEvent]:
         return self
@@ -237,6 +247,7 @@ class RealtimeSession:
         event = self._pending.popleft() if self._pending else await self._queue.get()
         if event is None or isinstance(event, ThreadRealtimeClosedMessage):
             self._closed = True
+            self._unregister_queue()
             if isinstance(event, ThreadRealtimeClosedMessage):
                 return event
             raise StopAsyncIteration

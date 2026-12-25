@@ -15,6 +15,7 @@ from codexed.client.fs import CodexFS
 from codexed.client.marketplace import CodexMarketPlace
 from codexed.client.plugin import CodexPlugin
 from codexed.client.skills import CodexSkills
+from codexed.exceptions import TurnFailedError
 from codexed.helpers import merge_config
 from codexed.models import (
     AccountRateLimitsUpdatedMessage,
@@ -56,6 +57,7 @@ from codexed.models import (
     ThreadMetadataListResponse,
     ThreadReadParams,
     ThreadReadResponse,
+    ThreadRealtimeClosedMessage,
     ThreadRealtimeListVoicesResponse,
     ThreadResponse,
     ThreadResumeParams,
@@ -191,11 +193,11 @@ class CodexClient:
             on_server_request=self._handle_server_request,
             on_close=self._handle_close,
         )
-        self._turn_queues: dict[str, asyncio.Queue[CodexEvent | None]] = {}
+        self._turn_queues: dict[str, list[asyncio.Queue[CodexEvent | Exception | None]]] = {}
         # Turn events that arrive while a turn/start (or review/start) request is pending
         # and have no queue yet: the response and the first events can come in one read.
         self._pending_turn_starts = 0
-        self._turn_buffer: list[tuple[str, CodexEvent]] = []
+        self._turn_buffer: list[tuple[str, CodexEvent | Exception]] = []
         self._realtime_queues: dict[str, asyncio.Queue[CodexEvent | None]] = {}
         self._event_listeners: list[EventListener] = []
         self._active_threads: set[str] = set()
@@ -1103,7 +1105,8 @@ class CodexClient:
         try:
             event = codex_event_adapter.validate_python(event_data)
         except ValidationError as exc:
-            self._log_invalid_notification(method, exc)
+            detail = self._log_invalid_notification(method, exc)
+            await self._route_invalid_terminal_notification(method, params, detail, exc)
             return
         if isinstance(event, AccountRateLimitsUpdatedMessage):
             self.account.apply_rate_limits_update(event.params.rate_limits)
@@ -1121,24 +1124,63 @@ class CodexClient:
             rt_key = f"realtime:{thread_id}"
             if (queue := self._realtime_queues.get(rt_key)) is not None:
                 await queue.put(event)
+                if (
+                    isinstance(event, ThreadRealtimeClosedMessage)
+                    and self._realtime_queues.get(rt_key) is queue
+                ):
+                    del self._realtime_queues[rt_key]
             else:
                 await self._notify_listeners(event)
             return
 
         turn_id = params.get("turnId")
-        if not turn_id and "turn" in params:
-            turn_id = params.get("turn", {}).get("id")
+        if not turn_id and isinstance(turn := params.get("turn"), dict):
+            turn_id = turn.get("id")
 
         turn_key = f"{thread_id}:{turn_id}" if thread_id and turn_id else None
-        turn_queue = self._turn_queues.get(turn_key) if turn_key else None
-        if turn_queue is not None:
-            await turn_queue.put(event)
+        turn_queues = self._turn_queues.get(turn_key) if turn_key else None
+        if turn_queues:
+            for turn_queue in list(turn_queues):
+                await turn_queue.put(event)
         elif turn_key and self._pending_turn_starts:
             self._turn_buffer.append((turn_key, event))
         else:
             await self._notify_listeners(event)
 
-    def _log_invalid_notification(self, method: str, exc: ValidationError) -> None:
+    async def _route_invalid_terminal_notification(
+        self,
+        method: str,
+        params: dict[str, Any],
+        detail: str,
+        exc: ValidationError,
+    ) -> None:
+        """Fail matching turn streams if a terminal notification failed validation."""
+        is_terminal = method == "turn/completed" or (
+            method == "error" and not params.get("willRetry", False)
+        )
+        if not is_terminal:
+            return
+        thread_id = params.get("threadId")
+        turn_id = params.get("turnId")
+        if not turn_id and isinstance(turn := params.get("turn"), dict):
+            turn_id = turn.get("id")
+        if not isinstance(thread_id, str) or not isinstance(turn_id, str):
+            return
+        if not thread_id or not turn_id:
+            return
+        turn_key = f"{thread_id}:{turn_id}"
+        error = TurnFailedError(
+            f"Failed to parse {method} notification: {detail}",
+            turn_id=turn_id,
+        )
+        error.__cause__ = exc
+        if turn_queues := self._turn_queues.get(turn_key):
+            for turn_queue in list(turn_queues):
+                await turn_queue.put(error)
+        elif self._pending_turn_starts:
+            self._turn_buffer.append((turn_key, error))
+
+    def _log_invalid_notification(self, method: str, exc: ValidationError) -> str:
         """Log a notification the models reject: WARNING once per method, then DEBUG.
 
         Typically a codex-cli newer than the generated models (a new notification or a
@@ -1155,7 +1197,7 @@ class CodexClient:
             detail = f"{detail} (+{exc.error_count() - 1} more)"
         if method in self._invalid_notification_methods:
             logger.debug("Dropping invalid %s notification: %s", method, detail)
-            return
+            return detail
         self._invalid_notification_methods.add(method)
         logger.warning(
             "Dropping %s notification that does not match the codexed models (newer "
@@ -1163,13 +1205,14 @@ class CodexClient:
             method,
             detail,
         )
+        return detail
 
     def _begin_turn_start(self) -> None:
         """Buffer unrouted turn events until :meth:`_end_turn_start` (call before sending)."""
         self._pending_turn_starts += 1
 
     async def _end_turn_start(
-        self, turn_key: str | None, queue: asyncio.Queue[CodexEvent | None]
+        self, turn_key: str | None, queue: asyncio.Queue[CodexEvent | Exception | None]
     ) -> None:
         """Register the turn's queue (if the start succeeded) with its buffered events.
 
@@ -1178,26 +1221,46 @@ class CodexClient:
         go to the listeners.
         """
         if turn_key is not None:
-            self._turn_queues[turn_key] = queue
-            rest: list[tuple[str, CodexEvent]] = []
-            for key, event in self._turn_buffer:
+            queues = self._turn_queues.setdefault(turn_key, [])
+            queues.append(queue)
+            rest: list[tuple[str, CodexEvent | Exception]] = []
+            for key, item in self._turn_buffer:
                 if key == turn_key:
-                    queue.put_nowait(event)
+                    for q in queues:
+                        q.put_nowait(item)
                 else:
-                    rest.append((key, event))
+                    rest.append((key, item))
             self._turn_buffer = rest
             if self.dispatch.closed_error is not None:
                 queue.put_nowait(None)  # the connection ended before the queue existed
         self._pending_turn_starts -= 1
         if not self._pending_turn_starts and self._turn_buffer:
             leftovers, self._turn_buffer = self._turn_buffer, []
-            for _, event in leftovers:
-                await self._notify_listeners(event)
+            for _, item in leftovers:
+                if not isinstance(item, Exception):
+                    await self._notify_listeners(item)
+
+    def _unregister_turn_queue(
+        self, turn_key: str, queue: asyncio.Queue[CodexEvent | Exception | None]
+    ) -> bool:
+        """Remove ``queue`` from ``turn_key``; return whether other streams remain on it."""
+        queues = self._turn_queues.get(turn_key)
+        if not queues:
+            return False
+        if queue in queues:
+            queues.remove(queue)
+        if not queues:
+            del self._turn_queues[turn_key]
+            return False
+        return True
 
     def _handle_close(self, error: Exception) -> None:
         """End every turn and realtime stream: no more events will come."""
         logger.debug("Ending open streams: %s", error)
-        for queue in [*self._turn_queues.values(), *self._realtime_queues.values()]:
+        for queues in self._turn_queues.values():
+            for queue in queues:
+                queue.put_nowait(None)
+        for queue in self._realtime_queues.values():
             queue.put_nowait(None)
 
     def add_event_listener(self, listener: EventListener) -> None:

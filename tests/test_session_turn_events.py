@@ -133,3 +133,126 @@ async def test_invalid_notifications_warn_once_per_method(caplog: pytest.LogCapt
     debug = [r for r in caplog.records if r.levelno == logging.DEBUG and "Dropping" in r.msg]
     assert len(debug) == 1
     assert [type(e).__name__ for e in received] == ["ThreadSampleTextDeltaMessage"]
+
+
+async def test_second_turn_stream_on_same_turn_does_not_strand_the_first() -> None:
+    """A steering turn/start returns the running turn id: both streams must finish."""
+    client = CodexClient()
+    interrupts: list[dict[str, Any]] = []
+    started_count = 0
+
+    second_started = asyncio.Event()
+
+    async def send_request(method: str, params: Any = None) -> dict[str, Any]:
+        nonlocal started_count
+        if method == "turn/start":
+            started_count += 1
+            if started_count == 2:  # noqa: PLR2004
+                second_started.set()
+            return {"turn": {"id": TURN_ID, "items": [], "status": "inProgress"}}
+        if method == "turn/interrupt":
+            interrupts.append(params.model_dump(by_alias=True, exclude_none=True))
+            return {}
+        return {}
+
+    client.dispatch.send_request = send_request  # type: ignore[method-assign]
+    response = ThreadResponse.model_construct(thread=type("T", (), {"id": THREAD_ID})())
+    session = Session(client, response)
+
+    first: list[str] = []
+    second: list[str] = []
+    first_ready = asyncio.Event()
+    second_ready = asyncio.Event()
+
+    async def consume_stream(prompt: str, out: list[str], ready: asyncio.Event) -> None:
+        async for event in session.turn_stream(prompt):
+            out.append(event.method)
+            if event.method == "turn/started":
+                ready.set()
+
+    task_a = asyncio.create_task(consume_stream("one", first, first_ready))
+    while f"{THREAD_ID}:{TURN_ID}" not in client._turn_queues:
+        await asyncio.sleep(0)
+    await client._handle_notification(
+        "turn/started",
+        {"threadId": THREAD_ID, "turn": {"id": TURN_ID, "items": [], "status": "inProgress"}},
+    )
+    await asyncio.wait_for(first_ready.wait(), 2)
+
+    task_b = asyncio.create_task(consume_stream("two", second, second_ready))
+    await asyncio.wait_for(second_started.wait(), 2)
+    while len(client._turn_queues.get(f"{THREAD_ID}:{TURN_ID}", [])) < 2:  # noqa: PLR2004
+        await asyncio.sleep(0)
+    assert started_count == 2  # noqa: PLR2004
+
+    await client._handle_notification(*completed("done"))
+    await asyncio.wait_for(asyncio.gather(task_a, task_b), 2)
+    assert first == ["turn/started", "turn/completed"]
+    assert second == ["turn/completed"]
+    assert interrupts == []
+    assert client._turn_queues == {}
+
+
+async def test_cancelling_second_stream_does_not_interrupt_shared_turn() -> None:
+    """Cancelling one of two streams watching the same turn leaves the turn running."""
+    client = CodexClient()
+    interrupts: list[dict[str, Any]] = []
+
+    async def send_request(method: str, params: Any = None) -> dict[str, Any]:
+        if method == "turn/start":
+            return {"turn": {"id": TURN_ID, "items": [], "status": "inProgress"}}
+        if method == "turn/interrupt":
+            interrupts.append(params.model_dump(by_alias=True, exclude_none=True))
+            return {}
+        return {}
+
+    client.dispatch.send_request = send_request  # type: ignore[method-assign]
+    response = ThreadResponse.model_construct(thread=type("T", (), {"id": THREAD_ID})())
+    session = Session(client, response)
+
+    task_a = asyncio.create_task(consume(session))
+    while len(client._turn_queues.get(f"{THREAD_ID}:{TURN_ID}", [])) < 1:
+        await asyncio.sleep(0)
+
+    async def read_second() -> list[str]:
+        return [event.method async for event in session.turn_stream("two")]
+
+    task_b = asyncio.create_task(read_second())
+    while len(client._turn_queues.get(f"{THREAD_ID}:{TURN_ID}", [])) < 2:  # noqa: PLR2004
+        await asyncio.sleep(0)
+    task_b.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task_b
+    assert interrupts == []
+
+    # First stream still receives completion.
+    await client._handle_notification(*completed("done"))
+    await asyncio.wait_for(task_a, 2)
+    assert interrupts == []
+    assert client._turn_queues == {}
+
+
+async def test_invalid_turn_completed_ends_stream_with_error() -> None:
+    """A turn/completed that fails validation must end turn_stream instead of hanging."""
+    bad_item = {"type": "agentMessage", "id": "m1", "text": "hi", "phase": "brand_new_phase"}
+    bad_completed = (
+        "turn/completed",
+        {
+            "threadId": THREAD_ID,
+            "turn": {"id": TURN_ID, "items": [bad_item], "status": "completed"},
+        },
+    )
+    session = make_session([bad_completed])
+    with pytest.raises(TurnFailedError, match=r"turn/completed"):
+        await asyncio.wait_for(consume(session), 2)
+
+
+async def test_invalid_final_error_notification_ends_stream_with_error() -> None:
+    """A final error notification that fails validation must end turn_stream instead of hanging."""
+    bad_error = (
+        "error",
+        {"threadId": THREAD_ID, "turnId": TURN_ID, "willRetry": False, "error": "not-an-object"},
+    )
+    session = make_session([bad_error])
+    with pytest.raises(TurnFailedError, match=r"error"):
+        await asyncio.wait_for(consume(session), 2)
