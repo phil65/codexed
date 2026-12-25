@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence  # noqa: TC003
+import copy
 import logging
 from typing import TYPE_CHECKING, Any, Unpack, assert_never
 from warnings import deprecated
@@ -108,6 +109,96 @@ ABANDONED_TURN_INTERRUPT_TIMEOUT = 5.0
 """Seconds a cancelled or abandoned turn stream waits for its ``turn/interrupt``."""
 
 
+def _resolve_json_pointer(root: dict[str, Any], ref: str) -> dict[str, Any]:
+    """Resolve an internal JSON Pointer ``$ref`` (e.g. ``#/$defs/Foo``) inside ``root``."""
+    if not ref.startswith("#/"):
+        raise ValueError(f"Unsupported external $ref in structured output schema: {ref}")
+    target: Any = root
+    for raw_part in ref[2:].split("/"):
+        part = raw_part.replace("~1", "/").replace("~0", "~")
+        if not isinstance(target, dict) or part not in target:
+            raise ValueError(f"Unresolvable $ref in structured output schema: {ref}")
+        target = target[part]
+    if not isinstance(target, dict):
+        raise TypeError(f"Expected $ref {ref} to resolve to an object schema")
+    return target
+
+
+def _ensure_strict_node(
+    node: dict[str, Any],
+    *,
+    root: dict[str, Any],
+    seen_refs: frozenset[str],
+) -> dict[str, Any]:
+    """Transform one JSON Schema node in place to satisfy OpenAI strict structured outputs."""
+    for defs_key in ("$defs", "definitions"):
+        defs = node.get(defs_key)
+        if isinstance(defs, dict):
+            for def_name, def_schema in list(defs.items()):
+                if isinstance(def_schema, dict):
+                    defs[def_name] = _ensure_strict_node(def_schema, root=root, seen_refs=seen_refs)
+
+    node.pop("default", None)
+
+    ref = node.get("$ref")
+    if isinstance(ref, str) and len(node) > 1 and ref not in seen_refs:
+        resolved = copy.deepcopy(_resolve_json_pointer(root, ref))
+        siblings = {k: v for k, v in node.items() if k != "$ref"}
+        merged = {**resolved, **siblings}
+        return _ensure_strict_node(merged, root=root, seen_refs=seen_refs | {ref})
+
+    if "additionalProperties" in node and node["additionalProperties"] is not False:
+        msg = (
+            "Strict structured output schemas require `additionalProperties: false` "
+            "(arbitrary mappings like `dict[str, ...]` or `extra='allow'` are not supported)"
+        )
+        raise ValueError(msg)
+
+    properties = node.get("properties")
+    if node.get("type") == "object" or isinstance(properties, dict):
+        node["additionalProperties"] = False
+        if isinstance(properties, dict):
+            node["required"] = list(properties.keys())
+            node["properties"] = {
+                key: _ensure_strict_node(val, root=root, seen_refs=seen_refs)
+                if isinstance(val, dict)
+                else val
+                for key, val in properties.items()
+            }
+
+    items = node.get("items")
+    if isinstance(items, dict):
+        node["items"] = _ensure_strict_node(items, root=root, seen_refs=seen_refs)
+
+    for list_key in ("prefixItems", "anyOf", "oneOf"):
+        variants = node.get(list_key)
+        if isinstance(variants, list):
+            node[list_key] = [
+                _ensure_strict_node(v, root=root, seen_refs=seen_refs) if isinstance(v, dict) else v
+                for v in variants
+            ]
+
+    all_of = node.get("allOf")
+    if isinstance(all_of, list):
+        if len(all_of) == 1 and isinstance(all_of[0], dict):
+            expanded = _ensure_strict_node(all_of[0], root=root, seen_refs=seen_refs)
+            node.pop("allOf")
+            node.update(expanded)
+        else:
+            node["allOf"] = [
+                _ensure_strict_node(v, root=root, seen_refs=seen_refs) if isinstance(v, dict) else v
+                for v in all_of
+            ]
+
+    return node
+
+
+def _to_strict_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Return a strict-mode copy of a Pydantic-generated JSON Schema."""
+    strict = copy.deepcopy(schema)
+    return _ensure_strict_node(strict, root=strict, seen_refs=frozenset())
+
+
 class Session:
     """Runtime handle for an active Codex thread.
 
@@ -190,7 +281,7 @@ class Session:
             case dict():
                 schema_dict = output_schema
             case type():
-                schema_dict = TypeAdapter(output_schema).json_schema()
+                schema_dict = _to_strict_json_schema(TypeAdapter(output_schema).json_schema())
             case _ as unreachable:
                 assert_never(unreachable)
         # Handle sandbox_policy - convert string to dict if needed
@@ -409,6 +500,9 @@ class Session:
 
         if turn is None:
             raise CodexRequestError(code=-1, message="Turn completed without a TurnCompletedEvent")
+        if turn.status != "completed":
+            detail = turn.error.message if turn.error is not None else f"Turn {turn.status}"
+            raise TurnFailedError(detail, turn_id=turn.id)
         response_text = turn.final_response
         if response_text is None:
             raise CodexRequestError(code=-1, message="Turn completed without a final response")
