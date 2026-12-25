@@ -40,6 +40,7 @@ def merge_config(
     code_mode: bool | None,
     mcp_servers: Mapping[str, McpServerConfig] | None = None,
     mcp_elicitation_for_approvals: bool | None = None,
+    client_mcp_servers: Mapping[str, McpServerConfig] | None = None,
 ) -> dict[str, Any] | None:
     """Merge tools, code_mode, and mcp_servers into a config dict.
 
@@ -51,6 +52,9 @@ def merge_config(
     ``config`` may have dotted keys (``{"features.shell_tool": False}``). They are written into
     their table if that is sent as well: Codex applies the entries in random order, and a table
     replaces what a dotted key has set in it.
+
+    ``client_mcp_servers`` are those on the command line of the app-server, which the thread has
+    anyway. An ``mcp_servers`` table of the thread replaces them, so it gets them as well.
     """
     entries = config or {}
     dotted = {key: value for key, value in entries.items() if "." in key}
@@ -62,9 +66,9 @@ def merge_config(
         features.setdefault("tool_call_mcp_elicitation", False)
     if tools is not None:
         merged = _merge(tools_to_config_dict(tools), merged)
-    if mcp_servers:
+    if mcp_servers or merged.get("mcp_servers"):
         servers = merged["mcp_servers"] = dict(merged.get("mcp_servers") or {})
-        for name, srv in mcp_servers.items():
+        for name, srv in {**(client_mcp_servers or {}), **(mcp_servers or {})}.items():
             servers.setdefault(name, srv.model_dump(exclude_none=True))
     for key, value in dotted.items():
         path = key.split(".")

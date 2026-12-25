@@ -194,6 +194,8 @@ class CodexClient:
             env_vars=env_vars,
             mcp_servers=mcp_servers,
         )
+        # On the command line of the app-server: `merge_config` needs them for the threads
+        self._mcp_servers = tp._mcp_servers if isinstance(tp, StdioTransport) else {}
         self.dispatch = Dispatch(
             tp,
             on_notification=self._handle_notification,
@@ -318,8 +320,10 @@ class CodexClient:
             personality: Personality preset (none, friendly, pragmatic)
             ephemeral: If true, thread is not persisted to disk
             dynamic_tools: Dynamic tool specifications
-            mcp_servers: Per-thread MCP server configurations.
-                Merged into ``config`` under the ``mcp_servers`` key.
+            mcp_servers: MCP servers of this thread, in addition to those of the client and of
+                the user's Codex config. One with the name of another replaces it (with
+                ``enabled=False`` to turn that one off). Merged into ``config`` under the
+                ``mcp_servers`` key, whose entries win.
             experimental_raw_events: Emit raw Responses API items (internal)
             session_start_source: Source of the session start
             environments: List of environment variables to set for the thread
@@ -342,6 +346,7 @@ class CodexClient:
             code_mode,
             mcp_servers,
             mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
+            client_mcp_servers=self._mcp_servers,
         )
         params = ThreadStartParams(
             cwd=cwd,
@@ -413,7 +418,7 @@ class CodexClient:
             code_mode: Enable experimental code mode feature flag
             service_tier: Service tier
             personality: Personality override
-            mcp_servers: Per-thread MCP server configurations
+            mcp_servers: Per-thread MCP server configurations, see `thread_start`
             exclude_turns: If true, exclude turns from the thread's history
             permissions: Named permissions profile ID (cannot be combined with sandbox)
             use_search_mcp: Web search through MCP (True) or the native web search (False);
@@ -435,6 +440,7 @@ class CodexClient:
             code_mode,
             mcp_servers,
             mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
+            client_mcp_servers=self._mcp_servers,
         )
         params = ThreadResumeParams(
             thread_id=thread_id,
@@ -505,7 +511,7 @@ class CodexClient:
             code_mode: Enable experimental code mode feature flag
             service_tier: Service tier
             ephemeral: If true, forked thread is not persisted
-            mcp_servers: Per-thread MCP server configurations
+            mcp_servers: Per-thread MCP server configurations, see `thread_start`
             last_turn_id: Fork through this turn (inclusive), omitting later turns
             before_turn_id: Fork before this turn, excluding it and all later turns
             exclude_turns: When true, return only thread metadata and live fork state
@@ -534,6 +540,7 @@ class CodexClient:
             code_mode,
             mcp_servers,
             mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
+            client_mcp_servers=self._mcp_servers,
         )
         params = ThreadForkParams(
             thread_id=thread_id,

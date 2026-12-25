@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 import pytest
 
-from codexed import CodexClient, Session, TransportClosedError
+from codexed import CodexClient, HttpMcpServer, Session, StdioTransport, TransportClosedError
 from codexed.models import (
     ApplyPatchToolConfig,
     McpResourceToolsConfig,
@@ -18,6 +18,8 @@ from codexed.models import (
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
+    from codexed.models import McpServerConfig
+
 
 TOOLS: list[ToolConfig] = [
     WebSearchToolConfig(mode="live"),
@@ -26,8 +28,8 @@ TOOLS: list[ToolConfig] = [
 ]
 
 
-def fake_client() -> tuple[CodexClient, list[tuple[str, dict[str, Any]]]]:
-    client = CodexClient()
+def fake_client(**kwargs: Any) -> tuple[CodexClient, list[tuple[str, dict[str, Any]]]]:
+    client = CodexClient(**kwargs)
     sent: list[tuple[str, dict[str, Any]]] = []
 
     async def send_request(method: str, params: BaseModel | None = None, **_: Any) -> Any:
@@ -94,3 +96,21 @@ async def test_no_thread_is_loaded_after_the_connection_ended() -> None:
     with pytest.raises(ValidationError):
         await client.thread_resume("thread-1", tools=TOOLS)
     assert [method for method, _ in sent] == ["thread/resume"]
+
+
+@pytest.mark.parametrize("own_transport", [False, True])
+async def test_threads_with_mcp_servers_keep_those_of_the_client(own_transport: bool) -> None:
+    servers: dict[str, McpServerConfig] = {"docs": HttpMcpServer(url="u")}
+    if own_transport:
+        client, sent = fake_client(transport=StdioTransport("codex", mcp_servers=servers))
+    else:
+        client, sent = fake_client(mcp_servers=servers)
+    own = {"own": HttpMcpServer(url="u")}
+    with pytest.raises(ValidationError):  # empty fake responses, only the params matter
+        await client.thread_start(mcp_servers=own)
+    with pytest.raises(ValidationError):
+        await client.thread_resume("thread-1", mcp_servers=own)
+    with pytest.raises(ValidationError):
+        await client.thread_fork("thread-1", mcp_servers=own)
+    for _, params in sent:
+        assert set(params["config"]["mcp_servers"]) == {"docs", "own"}

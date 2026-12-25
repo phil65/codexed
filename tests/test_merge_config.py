@@ -112,6 +112,29 @@ def test_dotted_keys_of_tables_that_are_not_sent_stay_as_they_are() -> None:
     }
 
 
+def test_servers_of_the_client_stay_next_to_those_of_the_thread() -> None:
+    """The table of a thread replaces the one on the command line of the app-server."""
+    client_servers = {"docs": HttpMcpServer(url="client"), "fs": HttpMcpServer(url="client")}
+    by_parameter = merge_config(
+        None,
+        None,
+        None,
+        {"fs": HttpMcpServer(url="thread"), "own": HttpMcpServer(url="thread")},
+        client_mcp_servers=client_servers,
+    )
+    table = {"fs": {"url": "thread"}, "own": {"url": "thread"}}
+    by_config = merge_config({"mcp_servers": table}, None, None, client_mcp_servers=client_servers)
+    for merged in (by_parameter, by_config):
+        assert merged is not None
+        urls = {name: server["url"] for name, server in merged["mcp_servers"].items()}
+        assert urls == {"docs": "client", "fs": "thread", "own": "thread"}
+    # Without servers of its own, the thread has those of the command line already
+    for config in (None, {"mcp_servers.docs.enabled": False}):
+        merged = merge_config(config, None, None, client_mcp_servers=client_servers)
+        assert merged is not None
+        assert "mcp_servers" not in merged
+
+
 def test_mcp_elicitation_for_approvals_false_sets_default_without_overriding_config() -> None:
     merged = merge_config(None, None, None, mcp_elicitation_for_approvals=False)
     assert merged is not None
