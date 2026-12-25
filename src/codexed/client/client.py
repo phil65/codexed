@@ -223,6 +223,8 @@ class CodexClient:
         import codexed
         from codexed.models import ClientInfo, InitializeCapabilities, InitializeParams
 
+        # Entered twice, "initialize" fails, but the running connection stays with its user
+        started = not self.dispatch.is_connected
         await self.dispatch.start()
         try:
             version = codexed.__version__
@@ -232,7 +234,8 @@ class CodexClient:
             )
             await self.dispatch.send_request("initialize", init_params)
         except BaseException:  # Python does not call __aexit__ then
-            await self.dispatch.stop()
+            if started:
+                await self.dispatch.stop()
             raise
         return self
 

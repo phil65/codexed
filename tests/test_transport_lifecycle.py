@@ -372,3 +372,36 @@ async def test_stop_passes_on_its_cancellation(fake_codex: str) -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
     assert not client.dispatch._transport.is_connected
+
+
+async def test_entering_a_connected_client_again_keeps_the_connection(fake_codex: str) -> None:
+    async with client_for(fake_codex, "") as client:
+        real_send = client.dispatch.send_request
+
+        async def refuse(method: str, params: Any = None) -> Any:
+            raise CodexProcessError("Already initialized")
+
+        client.dispatch.send_request = refuse  # type: ignore[method-assign]
+        with pytest.raises(CodexProcessError, match="Already initialized"):
+            await client.__aenter__()
+        assert await asyncio.wait_for(real_send("ping"), 5) == {"echo": "ping"}
+
+
+async def test_an_event_listener_can_stop_the_client(fake_codex: str) -> None:
+    client = client_for(fake_codex, "")
+    await client.__aenter__()
+    stopped = asyncio.Event()
+
+    async def stop(_event: Any) -> None:
+        await client.dispatch.stop()
+        await asyncio.sleep(0)  # not cancelled: the listener goes on
+        stopped.set()
+
+    client.add_event_listener(stop)
+    await client.dispatch.send_request("turn/start")  # events of a turn that nobody reads
+    await asyncio.wait_for(stopped.wait(), 5)
+    assert not client.dispatch.is_connected
+    reader = client.dispatch._reader_task
+    assert reader is not None
+    await asyncio.wait_for(asyncio.wait([reader]), 5)
+    assert reader.done()
