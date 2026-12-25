@@ -8,6 +8,7 @@ Provides a Protocol-based transport interface and concrete implementations:
 import asyncio
 import contextlib
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import anyenv
@@ -17,7 +18,7 @@ from codexed.exceptions import CodexProcessError, TransportClosedError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from codexed.models import McpServerConfig
 
@@ -28,10 +29,28 @@ websocket_logger = logging.getLogger(f"{__name__}.websockets")
 websocket_logger.addFilter(lambda record: record.levelno > logging.DEBUG)
 
 
-STDOUT_LINE_LIMIT = 10 * 1024 * 1024
+STDOUT_LINE_LIMIT = 64 * 1024 * 1024
 """Longest JSON line read from the server's stdout."""
 STDERR_TAIL_LINES = 50
 """Last stderr lines kept for the error when the server exits."""
+
+_JSON_ID_RE = re.compile(r'"id"\s*:\s*(\d+|"(?:[^"\\]|\\.)*")')
+_JSON_METHOD_RE = re.compile(r'"method"\s*:')
+
+
+def _extract_response_id(preview: bytes) -> int | str | None:
+    """Extract the JSON-RPC request ID from the start of a skipped response frame."""
+    text = preview.decode(errors="replace")
+    if _JSON_METHOD_RE.search(text):
+        return None
+    match = _JSON_ID_RE.search(text)
+    if match is None:
+        return None
+    try:
+        parsed = anyenv.load_json(match.group(1))
+    except Exception:  # noqa: BLE001
+        return None
+    return parsed if isinstance(parsed, (int, str)) else None
 
 
 def _preview(raw: str | bytes) -> str:
@@ -89,24 +108,42 @@ class StdioTransport:
         profile: str | None = None,
         env_vars: dict[str, str] | None = None,
         mcp_servers: Mapping[str, McpServerConfig] | None = None,
+        *,
+        max_frame_bytes: int | None = None,
     ) -> None:
         self._command = command
         self._profile = profile
         self._mcp_servers = dict(mcp_servers) if mcp_servers else {}
         self._env_vars = env_vars or {}
+        self._max_frame_bytes = max_frame_bytes
+        self._active_limit = STDOUT_LINE_LIMIT
+        self._on_oversized: Callable[[int | str, str], None] | None = None
         self._channel: StdioChannel | None = None
+
+    def set_on_oversized(self, callback: Callable[[int | str, str], None] | None) -> None:
+        """Register a callback notified when a skipped oversized frame carries a response id."""
+        self._on_oversized = callback
 
     @staticmethod
     def _log_stderr(line: str) -> None:
         logger.debug("codex stderr: %s", line)
 
-    @staticmethod
-    def _log_skipped(reason: str, preview: bytes) -> None:
+    def _handle_skipped(self, reason: str, preview: bytes) -> None:
         logger.warning(
             "Skipping %s line from the app-server: %.200s",
             reason,
             preview.decode(errors="replace"),
         )
+        if (
+            reason == "oversized"
+            and self._on_oversized is not None
+            and (request_id := _extract_response_id(preview)) is not None
+        ):
+            msg = (
+                f"App-server response for request {request_id!r} exceeded "
+                f"the {self._active_limit}-byte line limit"
+            )
+            self._on_oversized(request_id, msg)
 
     async def start(self) -> None:
         if self._channel is not None:
@@ -126,16 +163,19 @@ class StdioTransport:
             self._profile,
             ", ".join(self._mcp_servers) or None,
         )
+        limit = self._max_frame_bytes if self._max_frame_bytes is not None else STDOUT_LINE_LIMIT
+        self._active_limit = limit
         try:
             self._channel = StdioChannel.spawn(
                 cmd,
                 env=self._env_vars or None,
                 framing=Framing.NDJSON,
-                max_frame_bytes=STDOUT_LINE_LIMIT,
+                max_frame_bytes=limit,
+                max_incoming_bytes=max(64 * 1024 * 1024, limit),
                 skip_non_json=True,
                 stderr_tail_lines=STDERR_TAIL_LINES,
                 on_stderr=self._log_stderr,
-                on_skipped=self._log_skipped,
+                on_skipped=self._handle_skipped,
                 kill_on_exit=True,
             )
         except FileNotFoundError as exc:
@@ -212,11 +252,14 @@ class WebSocketTransport:
         *,
         auth_token: str | None = None,
         extra_headers: dict[str, str] | None = None,
+        max_size: int | None = None,
     ) -> None:
         self._url = url
         self._auth_token = auth_token
         self._extra_headers = extra_headers or {}
+        self._max_size = max_size
         self._ws: Any = None
+        self._close_reason: str | None = None
         self._writer_lock = asyncio.Lock()
 
     async def start(self) -> None:
@@ -224,26 +267,49 @@ class WebSocketTransport:
 
         if self._ws is not None:
             return
+        self._close_reason = None
         headers = dict(self._extra_headers)
         if self._auth_token:
             headers["Authorization"] = f"Bearer {self._auth_token}"
 
-        self._ws = await websockets.connect(
-            self._url, additional_headers=headers, logger=websocket_logger
-        )
+        try:
+            self._ws = await websockets.connect(
+                self._url,
+                additional_headers=headers,
+                logger=websocket_logger,
+                max_size=self._max_size,
+            )
+        except Exception as exc:
+            raise CodexProcessError(f"Failed to connect to Codex app-server: {exc}") from exc
+
+    async def close_reason(self) -> str:
+        """Describe why the WebSocket connection ended."""
+        if self._close_reason:
+            return self._close_reason
+        if self._ws is None:
+            return "transport stopped"
+        code = getattr(self._ws, "close_code", None)
+        reason = getattr(self._ws, "close_reason", None)
+        if code is not None:
+            return f"code {code}: {reason}" if reason else f"code {code}"
+        return "connection closed"
 
     async def stop(self) -> None:
         if self._ws is None:
             return
-        with contextlib.suppress(Exception):
-            await self._ws.close()
+        ws = self._ws
         self._ws = None
+        with contextlib.suppress(Exception):
+            await ws.close()
 
     async def send(self, message: dict[str, Any]) -> None:
         if self._ws is None:
             raise TransportClosedError("WebSocket not connected")
         async with self._writer_lock:
-            await self._ws.send(anyenv.dump_json(message))
+            try:
+                await self._ws.send(anyenv.dump_json(message))
+            except Exception as exc:
+                raise TransportClosedError(str(exc)) from exc
 
     async def receive(self) -> dict[str, Any] | None:
         if self._ws is None:
@@ -252,6 +318,7 @@ class WebSocketTransport:
             try:
                 raw: str | bytes = await self._ws.recv()
             except Exception as exc:  # noqa: BLE001
+                self._close_reason = str(exc) or type(exc).__name__
                 logger.debug("WebSocket closed: %s", exc)
                 return None
             if isinstance(raw, bytes):

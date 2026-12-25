@@ -58,6 +58,20 @@ class Dispatch:
         self._request_tasks: set[asyncio.Task[None]] = set()
         self._request_tasks_by_id: dict[int | str, asyncio.Task[None]] = {}
         self._closed_error: TransportClosedError | None = None
+        set_on_oversized = getattr(transport, "set_on_oversized", None)
+        if set_on_oversized is not None:
+            set_on_oversized(self._fail_oversized_request)
+
+    def fail_request(self, request_id: int | str, error: Exception) -> bool:
+        """Fail a pending request by ID, returning whether one was waiting."""
+        future = self._pending_requests.pop(request_id, None)
+        if future is not None and not future.done():
+            future.set_exception(error)
+            return True
+        return False
+
+    def _fail_oversized_request(self, request_id: int | str, message: str) -> None:
+        self.fail_request(request_id, CodexProcessError(message))
 
     @property
     def closed_error(self) -> TransportClosedError | None:

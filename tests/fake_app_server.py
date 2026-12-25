@@ -99,6 +99,8 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": req_id, "result": {}})
     elif method == "fake/interrupts":
         send({"jsonrpc": "2.0", "id": req_id, "result": {"interrupts": interrupts}})
+    elif method == "fake/oversized":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"data": "x" * 2048}})
     elif method == "turn/start":
         send(
             {"jsonrpc": "2.0", "id": req_id, "result": {"turn": turn("inProgress")}},
