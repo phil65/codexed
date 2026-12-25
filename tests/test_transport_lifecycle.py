@@ -405,3 +405,16 @@ async def test_an_event_listener_can_stop_the_client(fake_codex: str) -> None:
     assert reader is not None
     await asyncio.wait_for(asyncio.wait([reader]), 5)
     assert reader.done()
+
+
+async def test_oversized_stdio_response_fails_request_and_keeps_connection_alive(
+    fake_codex: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codexed import transport
+
+    assert transport.STDOUT_LINE_LIMIT >= 64 * 1024 * 1024
+    monkeypatch.setattr(transport, "STDOUT_LINE_LIMIT", 512)
+    async with client_for(fake_codex, "") as client:
+        with pytest.raises(CodexProcessError, match=r"oversized|limit"):
+            await asyncio.wait_for(client.dispatch.send_request("fake/oversized"), 3)
+        assert await asyncio.wait_for(client.dispatch.send_request("ping"), 3) == {"echo": "ping"}
