@@ -69,6 +69,11 @@ from codexed.models import (
     codex_event_adapter,
 )
 from codexed.models.mcp_server import ResourceContents
+from codexed.models.v2_protocol import (
+    ThreadArchivedMessage,
+    ThreadClosedMessage,
+    ThreadDeletedMessage,
+)
 from codexed.request_handlers import (
     SERVER_REQUEST_COMMAND_APPROVAL,
     SERVER_REQUEST_DYNAMIC_TOOL_CALL,
@@ -1127,6 +1132,8 @@ class CodexClient:
             request_id = event.params.request_id
             if self.dispatch.cancel_server_request(request_id):
                 logger.debug("Server request %s was resolved: handler cancelled", request_id)
+        elif isinstance(event, ThreadClosedMessage | ThreadArchivedMessage | ThreadDeletedMessage):
+            self._active_threads.discard(event.params.thread_id)  # the server unloaded it
 
         thread_id = params.get("threadId")
 
@@ -1261,6 +1268,7 @@ class CodexClient:
     def _handle_close(self, error: Exception) -> None:
         """End every turn and realtime stream: no more events will come."""
         logger.debug("Ending open streams: %s", error)
+        self._active_threads.clear()  # the next app-server has none of them loaded
         for queues in self._turn_queues.values():
             for queue in queues:
                 queue.put_nowait(None)
