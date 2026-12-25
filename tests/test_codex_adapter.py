@@ -1,6 +1,7 @@
 """Tests for Codex adapter."""
 
 import asyncio
+from typing import Any
 
 import pytest
 
@@ -29,6 +30,25 @@ async def test_process_message_error_raises():
     with pytest.raises(CodexRequestError) as exc:
         future.result()
     assert exc.value.code == -32602  # noqa: PLR2004
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "text"),
+    [
+        ({"code": "INTERNAL", "message": "boom"}, -32603, "boom"),
+        ({"code": -32600}, -32600, "{'code': -32600}"),
+        ("boom", -32603, "boom"),
+    ],
+)
+async def test_malformed_error_response_still_raises(error: Any, code: int, text: str) -> None:
+    client = CodexClient()
+    future: asyncio.Future[Any] = asyncio.Future()
+    client.dispatch._pending_requests[1] = future
+    await client.dispatch._process_message({"jsonrpc": "2.0", "id": 1, "error": error})
+    with pytest.raises(CodexRequestError) as exc_info:
+        future.result()
+    assert exc_info.value.code == code
+    assert exc_info.value.message == text
 
 
 async def test_process_message_notification_routed():

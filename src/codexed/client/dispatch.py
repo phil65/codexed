@@ -6,13 +6,19 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING, Any
 
-from codexed.exceptions import CodexProcessError, TransportClosedError, map_jsonrpc_error
+from codexed.exceptions import (
+    JSONRPC_INTERNAL_ERROR,
+    CodexProcessError,
+    TransportClosedError,
+    map_jsonrpc_error,
+)
 from codexed.models import JsonRpcRequest, JsonRpcResponse
 
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
+    from codexed.exceptions import CodexRequestError
     from codexed.transport import Transport
 
 logger = logging.getLogger(__name__)
@@ -25,6 +31,18 @@ ServerRequestHandler = Callable[[str, int | str, dict[str, Any]], Awaitable[None
 
 CloseHandler = Callable[[Exception], None]
 """``(error) -> None`` — called once when the read loop ends (server exit, EOF, stop)."""
+
+
+def _malformed_error(error: Any) -> CodexRequestError:
+    """The exception for an ``error`` that is no valid JSON-RPC error object."""
+    fields = error if isinstance(error, dict) else {}
+    code = fields.get("code")
+    message = fields.get("message")
+    return map_jsonrpc_error(
+        code if isinstance(code, int) else JSONRPC_INTERNAL_ERROR,
+        message if isinstance(message, str) else str(error),
+        fields.get("data"),
+    )
 
 
 class Dispatch:
@@ -260,4 +278,7 @@ class Dispatch:
             if isinstance(msg_id, int):
                 future = self._pending_requests.pop(msg_id, None)
                 if future and not future.done():
-                    future.set_result(message.get("result"))
+                    if (error := message.get("error")) is not None:
+                        future.set_exception(_malformed_error(error))
+                    else:
+                        future.set_result(message.get("result"))
