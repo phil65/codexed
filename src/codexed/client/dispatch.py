@@ -64,6 +64,11 @@ class Dispatch:
         """Why the connection ended, once the read loop has stopped (else None)."""
         return self._closed_error
 
+    @property
+    def is_connected(self) -> bool:
+        """Whether the transport is connected."""
+        return self._transport.is_connected
+
     async def start(self) -> None:
         """Start the transport and begin the read loop."""
         if self._transport.is_connected:
@@ -78,17 +83,17 @@ class Dispatch:
         if not self._transport.is_connected:
             return
 
-        if self._reader_task:
-            self._reader_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._reader_task
-        for task in list(self._request_tasks):
+        ending = {*self._request_tasks, *([self._reader_task] if self._reader_task else [])}
+        ending.discard(asyncio.current_task())  # stop() called by a handler: it goes on
+        for task in ending:
             task.cancel()
-        if self._request_tasks:
-            await asyncio.gather(*self._request_tasks, return_exceptions=True)
-
-        await self._transport.stop()
-        self._close(TransportClosedError("Connection closed"))
+        try:
+            # Unlike awaiting the tasks: only raises CancelledError if stop() itself is cancelled
+            if ending:
+                await asyncio.wait(ending)
+        finally:
+            await self._transport.stop()
+            self._close(TransportClosedError("Connection closed"))
 
     async def send_request(
         self,
