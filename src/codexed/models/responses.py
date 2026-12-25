@@ -104,6 +104,14 @@ class McpServerElicitationResponse(CodexBaseModel):
         return cls(action=result.action, content=result.content, meta=result.meta)
 
 
+class ChatgptAuthTokensRefreshResponse(CodexBaseModel):
+    """Response for account/chatgptAuthTokens/refresh server request."""
+
+    access_token: str
+    chatgpt_account_id: str
+    chatgpt_plan_type: str | None = None
+
+
 class ThreadTurnsListResponse(TurnsPage):
     """Response for thread/turns/list: a page of turns.
 

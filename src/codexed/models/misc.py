@@ -1,17 +1,20 @@
 """Pydantic models for Codex JSON-RPC API requests and responses."""
 
+import logging
 from typing import Any, Self
 
 from mcp.types import Resource, ResourceTemplate, Tool
-from pydantic import Field
+from pydantic import Field, ValidationError, ValidatorFunctionWrapHandler, field_validator
 
-from codexed.models.base import CodexBaseModel, WireNameModel
+from codexed.models.base import IS_DEV, CodexBaseModel, WireNameModel
 from codexed.models.codex_types import ApprovalDecision, SkillApprovalDecision
 from codexed.models.thread_item import ThreadItem, ThreadItemAgentMessage
 from codexed.models.v2_protocol import (
     AbsolutePathBuf,
     GitInfo,
     McpAuthStatus,
+    McpServerConnectionStatus,
+    McpServerInfo,
     NetworkApprovalProtocol,
     NetworkDomainPermission,
     ReasoningEffort,
@@ -26,6 +29,29 @@ from codexed.models.v2_protocol import (
     TurnItemsView,
     TurnStatus,
 )
+
+
+logger = logging.getLogger(__name__)
+
+
+def _validate_turn_items(value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+    """Skip individual unparseable turn items outside strict mode so thread history stays usable."""
+    if IS_DEV or not isinstance(value, list):
+        return handler(value)
+    valid: list[ThreadItem] = []
+    for index, item in enumerate(value):
+        try:
+            valid.extend(handler([item]))
+        except ValidationError as exc:
+            item_type = item.get("type") if isinstance(item, dict) else type(item).__name__
+            first = exc.errors(include_url=False)[0]
+            logger.warning(
+                "Skipping invalid turn item %d (type=%r) that does not match codexed models: %s",
+                index,
+                item_type,
+                first["msg"],
+            )
+    return valid
 
 
 class NetworkApprovalContext(CodexBaseModel):
@@ -218,6 +244,11 @@ class Turn(CodexBaseModel):
     """How completely the turn's items are included in this payload."""
     root_turn_id: str | None = None
 
+    @field_validator("items", mode="wrap")
+    @classmethod
+    def _skip_invalid_items(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        return _validate_turn_items(value, handler)
+
 
 class TurnsPage(CodexBaseModel):
     """A page of turns."""
@@ -299,6 +330,7 @@ class Thread(CodexBaseModel):
     attached_to_thread_id: str | None = None
     can_accept_direct_input: bool | None = None
     daybreak_enabled: bool | None = None
+    daybreak_program_propagation_enrolled: bool | None = None
     environments: list[ThreadEnvironment] | None = None
     extra: ThreadExtra | None = None
     history_mode: ThreadHistoryMode | None = None
@@ -319,16 +351,22 @@ class TurnData(CodexBaseModel):
     """Turn data in responses."""
 
     id: str
+    client_turn_id: str | None = None
     status: TurnStatus  # always provided by the server
     thread_id: str | None = None
     items: list[ThreadItem] = Field(default_factory=list)
-    error: str | None = None
+    error: TurnError | str | None = None
     items_view: TurnItemsView | None = None
     """How completely the turn's items are included in this payload."""
     root_turn_id: str | None = None
     started_at: int | None = None
     completed_at: int | None = None
     duration_ms: int | None = None
+
+    @field_validator("items", mode="wrap")
+    @classmethod
+    def _skip_invalid_items(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        return _validate_turn_items(value, handler)
 
 
 class McpServerStatusEntry(CodexBaseModel):
@@ -339,3 +377,12 @@ class McpServerStatusEntry(CodexBaseModel):
     resources: list[Resource] = Field(default_factory=list)
     resource_templates: list[ResourceTemplate] = Field(default_factory=list)
     auth_status: McpAuthStatus = "unsupported"
+    environment_id: str | None = None
+    http_origin: str | None = None
+    http_url: str | None = None
+    plugin_id: str | None = None
+    runtime_status: McpServerConnectionStatus | None = None
+    server_capabilities: Any = None
+    server_info: McpServerInfo | None = None
+    tool_list_meta: Any = None
+    tools_error: str | None = None

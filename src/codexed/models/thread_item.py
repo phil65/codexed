@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.types import ContentBlock
 from pydantic import Field
@@ -158,14 +158,14 @@ class ThreadItemMcpToolCall(BaseThreadItem):
     server: str
     tool: str
     status: McpToolCallStatus
-    arguments: dict[str, Any] | None = None
+    arguments: Any = None
     result: McpToolCallResult | None = None
     error: McpToolCallError | None = None
     duration_ms: int | None = None
 
     @property
     def inferred_arguments(self) -> dict[str, Any] | None:
-        return self.arguments
+        return self.arguments if isinstance(self.arguments, dict) else None
 
     @property
     def item_summary(self) -> str:
@@ -177,6 +177,7 @@ class ThreadItemMcpToolCall(BaseThreadItem):
         return f"[Tool: {self.tool}] {result_text[:100]}"
 
     app_context: McpToolCallAppContext | None = None
+    environment_id: str | None = None
     mcp_app_resource_uri: str | None = None
     mcp_app_ui: McpAppUi | None = None
     plugin_id: str | None = None
@@ -188,7 +189,7 @@ class ThreadItemDynamicToolCall(BaseThreadItem):
 
     type: Literal["dynamicToolCall"] = "dynamicToolCall"
     tool: str
-    arguments: dict[str, Any] | None = None
+    arguments: Any = None
     status: DynamicToolCallStatus
     content_items: list[DynamicToolCallOutputContentItem] | None = None
     success: bool | None = None
@@ -196,7 +197,7 @@ class ThreadItemDynamicToolCall(BaseThreadItem):
 
     @property
     def inferred_arguments(self) -> dict[str, Any] | None:
-        return self.arguments
+        return self.arguments if isinstance(self.arguments, dict) else None
 
     namespace: str | None = None
 
@@ -324,9 +325,11 @@ class ThreadItemImageGeneration(BaseThreadItem):
 
     type: Literal["imageGeneration"] = "imageGeneration"
     status: str
-    result: str
+    result: str | None = None
+    file_id: str | None = None
     failure: ImageGenerationFailure | None = None
     generation_id: str | None = None
+    image_metadata: dict[str, Any] | None = None
     input_images: list[ImageGenerationInputImage] | None = None
     revised_prompt: str | None = None
     saved_path: str | None = None
@@ -351,7 +354,7 @@ class ThreadItemSubAgentActivity(BaseThreadItem):
     reasoning_effort: ReasoningEffort | None = None
 
 
-ThreadItem = (
+ThreadItem = Annotated[
     ThreadItemUserMessage
     | ThreadItemAgentMessage
     | ThreadItemPlan
@@ -370,5 +373,6 @@ ThreadItem = (
     | ThreadItemHookPrompt
     | ThreadItemImageGeneration
     | ThreadItemSleep
-    | ThreadItemSubAgentActivity
-)
+    | ThreadItemSubAgentActivity,
+    Field(discriminator="type"),
+]

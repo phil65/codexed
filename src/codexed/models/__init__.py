@@ -78,6 +78,8 @@ from codexed.models.misc import (
     TurnData,
 )
 from codexed.models.request_params import (
+    ChatgptAuthTokensRefreshParams,
+    ChatgptAuthTokensRefreshReason,
     ConfigBatchWriteParams,
     ConfigValueWriteParams,
     HazelnutScope,
@@ -97,6 +99,7 @@ from codexed.models.request_params import (
 )
 
 from codexed.models.responses import (
+    ChatgptAuthTokensRefreshResponse,
     CommandExecutionRequestApprovalResponse,
     DynamicToolCallResponse,
     FileChangeRequestApprovalResponse,
@@ -595,6 +598,9 @@ __all__ = [
     "CancelLoginAccountParams",
     "CancelLoginAccountResponse",
     "CancelLoginAccountStatus",
+    "ChatgptAuthTokensRefreshParams",
+    "ChatgptAuthTokensRefreshReason",
+    "ChatgptAuthTokensRefreshResponse",
     "ClientInfo",
     "CodexBaseModel",
     "CodexEvent",

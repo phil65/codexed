@@ -38,6 +38,7 @@ CommandApprovalKind = Literal["command", "humanCommand", "writeStdin"]
 ``accept``, ``decline``, ``cancel``), or input to a running terminal."""
 ProductSurface = Literal["chatgpt", "codex", "api", "atlas"]
 PersistOption = Literal["session", "always"]
+ChatgptAuthTokensRefreshReason = Literal["unauthorized"]
 
 
 class SkillsRemoteListParams(CodexBaseModel):
@@ -340,6 +341,14 @@ McpServerElicitationRequestParams = Annotated[
     Discriminator("mode"),
 ]
 """Parameters for mcpServer/elicitation/request, discriminated by mode."""
+
+
+class ChatgptAuthTokensRefreshParams(CodexBaseModel):
+    """Parameters for account/chatgptAuthTokens/refresh server request."""
+
+    reason: ChatgptAuthTokensRefreshReason | str
+    previous_account_id: str | None = None
+
 
 mcp_elicitation_adapter: TypeAdapter[McpServerElicitationRequestParams] = TypeAdapter(
     McpServerElicitationRequestParams
