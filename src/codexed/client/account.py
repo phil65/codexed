@@ -1,7 +1,7 @@
 """Codex app-server client."""
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, TypeAdapter
 
@@ -26,9 +26,10 @@ if TYPE_CHECKING:
     from codexed.client import CodexClient
     from codexed.models import (
         AddCreditsNudgeCreditType,
-        AuthMode,
         CancelLoginAccountStatus,
     )
+
+type LoginType = Literal["apiKey", "chatgpt", "chatgptDeviceCode", "chatgptAuthTokens"]
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +100,7 @@ class CodexAccount:
 
     async def login_start(
         self,
-        login_type: AuthMode,
+        login_type: LoginType,
         *,
         api_key: str | None = None,
         access_token: str | None = None,
@@ -108,7 +109,7 @@ class CodexAccount:
         """Start account login.
 
         Args:
-            login_type: Login type (apiKey, chatgpt, chatgptAuthTokens)
+            login_type: Login type (apiKey, chatgpt, chatgptDeviceCode, chatgptAuthTokens)
             api_key: API key (for apiKey type)
             access_token: Access token (for chatgptAuthTokens type)
             chatgpt_account_id: ChatGPT account ID (for chatgptAuthTokens type)
@@ -116,12 +117,16 @@ class CodexAccount:
         Returns:
             LoginAccountResponse with login details
         """
-        dct = dict(
-            type=login_type,
-            api_key=api_key,
-            access_token=access_token,
-            chatgpt_account_id=chatgpt_account_id,
-        )
+        dct = {
+            key: value
+            for key, value in {
+                "type": login_type,
+                "api_key": api_key,
+                "access_token": access_token,
+                "chatgpt_account_id": chatgpt_account_id,
+            }.items()
+            if value is not None
+        }
         params = TypeAdapter[LoginAccountParams](LoginAccountParams).validate_python(dct)
         result = await self._client.dispatch.send_request("account/login/start", params)
         return TypeAdapter[LoginAccountResponse](LoginAccountResponse).validate_python(result)

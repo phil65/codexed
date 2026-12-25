@@ -476,3 +476,117 @@ async def test_config_write_sends_null_to_remove_a_key() -> None:
             },
         ),
     ]
+
+
+async def test_fs_read_directory_recursive_returns_relative_paths_and_skips_symlinks() -> None:
+    tree: dict[str, list[dict[str, Any]]] = {
+        "/root": [
+            {"fileName": "a", "isDirectory": True, "isFile": False},
+            {"fileName": "b", "isDirectory": True, "isFile": False},
+            {"fileName": "loop", "isDirectory": True, "isFile": False},
+        ],
+        "/root/a": [
+            {"fileName": "__init__.py", "isDirectory": False, "isFile": True},
+            {"fileName": "sub", "isDirectory": True, "isFile": False},
+        ],
+        "/root/a/sub": [{"fileName": "mod.py", "isDirectory": False, "isFile": True}],
+        "/root/b": [{"fileName": "__init__.py", "isDirectory": False, "isFile": True}],
+    }
+    symlinks = {"/root/loop"}
+    read_paths: list[str] = []
+    client = CodexClient()
+
+    async def send_request(method: str, params: Any = None) -> dict[str, Any]:
+        payload = params.model_dump(by_alias=True, exclude_none=True) if params else {}
+        path = payload["path"]
+        if method == "fs/readDirectory":
+            read_paths.append(path)
+            return {"entries": tree[path]}
+        if method == "fs/getMetadata":
+            return {
+                "createdAtMs": 0,
+                "modifiedAtMs": 0,
+                "isDirectory": True,
+                "isFile": False,
+                "isSymlink": path in symlinks,
+            }
+        raise AssertionError(f"Unexpected method {method}")
+
+    client.dispatch.send_request = send_request  # type: ignore[method-assign]
+    entries = await client.fs.read_directory("/root", recursive=True)
+    assert [e.file_name for e in entries] == [
+        "a",
+        "b",
+        "loop",
+        "a/__init__.py",
+        "a/sub",
+        "a/sub/mod.py",
+        "b/__init__.py",
+    ]
+    assert "/root/loop" not in read_paths
+
+
+async def test_skills_list_merges_multiple_cwds_deduplicates_and_logs_errors(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    shared = {
+        "name": "shared",
+        "description": "Shared skill",
+        "path": "/home/.codex/skills/shared/SKILL.md",
+        "scope": "user",
+        "enabled": True,
+    }
+    one = {
+        "name": "one",
+        "description": "Repo A skill",
+        "path": "/repo-a/.codex/skills/one/SKILL.md",
+        "scope": "repo",
+        "enabled": True,
+    }
+    two = {
+        "name": "two",
+        "description": "Repo B skill",
+        "path": "/repo-b/.codex/skills/two/SKILL.md",
+        "scope": "repo",
+        "enabled": True,
+    }
+    response = {
+        "data": [
+            {
+                "cwd": "/repo-a",
+                "skills": [shared, one],
+                "errors": [
+                    {"path": "/repo-a/.codex/skills/bad/SKILL.md", "message": "missing frontmatter"}
+                ],
+            },
+            {"cwd": "/repo-b", "skills": [shared, two], "errors": []},
+        ]
+    }
+    client, _ = fake_client({"skills/list": response})
+    with caplog.at_level(logging.WARNING, logger="codexed"):
+        skills = await client.skills.list_skills(cwds=["/repo-a", "/repo-b"])
+    assert [s.name for s in skills] == ["shared", "one", "two"]
+    assert any("missing frontmatter" in r.getMessage() for r in caplog.records)
+
+
+async def test_account_login_start_accepts_api_key_and_device_code() -> None:
+    client, sent = fake_client({
+        "account/login/start": {"type": "apiKey"},
+    })
+    res = await client.account.login_start("apiKey", api_key="sk-test")
+    assert res.type == "apiKey"
+    assert sent == [("account/login/start", {"type": "apiKey", "apiKey": "sk-test"})]
+
+    client2, sent2 = fake_client({
+        "account/login/start": {
+            "type": "chatgptDeviceCode",
+            "loginId": "l1",
+            "userCode": "ABCD",
+            "verificationUrl": "https://example.com/device",
+        }
+    })
+    res2 = await client2.account.login_start("chatgptDeviceCode")
+    assert res2.type == "chatgptDeviceCode"
+    assert sent2 == [("account/login/start", {"type": "chatgptDeviceCode"})]
