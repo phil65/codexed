@@ -34,16 +34,13 @@ def test_the_callers_config_is_not_modified() -> None:
 
 
 def test_explicit_feature_values_in_the_config_win_over_the_defaults() -> None:
-    merged = merge_config({"features": {"hooks": False}}, None, None)
-    assert merged is not None
-    assert merged["features"]["hooks"] is False
-    assert merged["features"]["realtime_conversation"] is True
+    config = {"features": {"hooks": False, "realtime_conversation": False}}
+    assert merge_config(config, None, None) == config
 
 
 def test_defaults_without_a_config() -> None:
-    assert merge_config(None, None, None) == {
-        "features": {"hooks": True, "realtime_conversation": True}
-    }
+    """No `hooks`: it would win over a `hooks = false` in the user's config.toml."""
+    assert merge_config(None, None, None) == {"features": {"realtime_conversation": True}}
 
 
 def test_config_entries_win_over_tools_and_mcp_servers() -> None:

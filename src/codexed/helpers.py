@@ -43,8 +43,6 @@ def merge_config(
     features = merged["features"] = dict(merged.get("features") or {})
     if code_mode is not None:
         features["code_mode"] = code_mode
-    if "codex_hooks" not in features:  # The deprecated name (Codex warns about it)
-        features.setdefault("hooks", True)
     features.setdefault("realtime_conversation", True)
     if mcp_elicitation_for_approvals is True:
         features["tool_call_mcp_elicitation"] = True
