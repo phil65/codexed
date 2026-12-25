@@ -43,11 +43,21 @@ def test_standard_codes(code: int, error_type: type[CodexRequestError]) -> None:
         {"codex_error_info": {"kind": "SERVER_OVERLOADED"}},
         {"nested": [{"errorInfo": "server_overloaded"}]},
         "server_overloaded",
+        {"codexErrorInfo": "serverOverloaded"},
+        {"errorInfo": {"kind": "serverOverloaded"}},
+        "serverOverloaded",
     ],
 )
 def test_overload_in_a_server_error_is_busy_and_retryable(data: Any) -> None:
-    error = map_jsonrpc_error(-32001, "busy", data)
+    error = map_jsonrpc_error(-32000, "busy", data)
     assert isinstance(error, ServerBusyError)
+    assert is_retryable_error(error)
+
+
+def test_rejected_by_the_full_request_queue_is_busy_and_retryable() -> None:
+    """Codex sends this error without data."""
+    error = map_jsonrpc_error(-32001, "Server overloaded; retry later.")
+    assert type(error) is ServerBusyError
     assert is_retryable_error(error)
 
 
