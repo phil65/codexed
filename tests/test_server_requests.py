@@ -347,3 +347,37 @@ async def test_auto_approve_user_input_allows_mcp_tool_call_approval_questions(
     assert await _ask(client, "item/tool/requestUserInput", request, monkeypatch) == {
         "answers": {"mcp_tool_call_approval_c1": {"answers": ["Allow"]}}
     }
+
+
+async def test_chatgpt_auth_tokens_refresh_server_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from codexed.models import (
+        ChatgptAuthTokensRefreshParams,
+        ChatgptAuthTokensRefreshResponse,
+    )
+    from codexed.request_handlers import SERVER_REQUEST_CHATGPT_AUTH_TOKENS_REFRESH
+
+    asked: list[ChatgptAuthTokensRefreshParams] = []
+
+    async def refresh(params: Any) -> ChatgptAuthTokensRefreshResponse:
+        assert isinstance(params, ChatgptAuthTokensRefreshParams)
+        asked.append(params)
+        return ChatgptAuthTokensRefreshResponse(
+            access_token="new-tok",
+            chatgpt_account_id="acct-2",
+            chatgpt_plan_type="pro",
+        )
+
+    client = CodexClient()
+    client.register_handler(SERVER_REQUEST_CHATGPT_AUTH_TOKENS_REFRESH, refresh)
+    request = {"reason": "unauthorized", "previousAccountId": "acct-1"}
+    result = await _ask(client, "account/chatgptAuthTokens/refresh", request, monkeypatch)
+    assert result == {
+        "accessToken": "new-tok",
+        "chatgptAccountId": "acct-2",
+        "chatgptPlanType": "pro",
+    }
+    assert asked == [
+        ChatgptAuthTokensRefreshParams(reason="unauthorized", previous_account_id="acct-1")
+    ]

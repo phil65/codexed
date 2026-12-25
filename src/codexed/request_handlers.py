@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import TypeAdapter
 
 from codexed.models import (
+    ChatgptAuthTokensRefreshParams,
+    ChatgptAuthTokensRefreshResponse,
     CommandExecutionRequestApprovalParams,
     CommandExecutionRequestApprovalResponse,
     DynamicToolCallParams,
@@ -38,6 +40,7 @@ SERVER_REQUEST_USER_INPUT = "item/tool/requestUserInput"
 SERVER_REQUEST_DYNAMIC_TOOL_CALL = "item/tool/call"
 SERVER_REQUEST_SKILL_APPROVAL = "skill/requestApproval"
 SERVER_REQUEST_MCP_ELICITATION = "mcpServer/elicitation/request"
+SERVER_REQUEST_CHATGPT_AUTH_TOKENS_REFRESH = "account/chatgptAuthTokens/refresh"
 
 HandlerMethod = Literal[
     "item/commandExecution/requestApproval",
@@ -47,6 +50,7 @@ HandlerMethod = Literal[
     "item/tool/call",
     "skill/requestApproval",
     "mcpServer/elicitation/request",
+    "account/chatgptAuthTokens/refresh",
 ]
 # Type for server request parameter models
 ServerRequestParams = (
@@ -58,6 +62,7 @@ ServerRequestParams = (
     | DynamicToolCallParams
     | McpElicitationFormParams
     | McpElicitationUrlParams
+    | ChatgptAuthTokensRefreshParams
 )
 
 # Type for server request response models
@@ -69,6 +74,7 @@ ServerRequestResponse = (
     | ToolRequestUserInputResponse
     | DynamicToolCallResponse
     | McpServerElicitationResponse
+    | ChatgptAuthTokensRefreshResponse
 )
 
 # Server request handler callback type
@@ -87,6 +93,9 @@ UserInputHandler = Callable[[ToolRequestUserInputParams], Awaitable[ToolRequestU
 DynamicToolCallHandler = Callable[[DynamicToolCallParams], Awaitable[DynamicToolCallResponse]]
 McpElicitationHandler = Callable[
     [McpServerElicitationRequestParams], Awaitable[McpServerElicitationResponse]
+]
+ChatgptAuthTokensRefreshHandler = Callable[
+    [ChatgptAuthTokensRefreshParams], Awaitable[ChatgptAuthTokensRefreshResponse]
 ]
 
 # Unified approval handler: one callback for all approval types
@@ -137,6 +146,10 @@ SERVER_REQUEST_TYPES: dict[str, tuple[ParamsValidator, type[ServerRequestRespons
     SERVER_REQUEST_MCP_ELICITATION: (
         mcp_elicitation_adapter,
         McpServerElicitationResponse,
+    ),
+    SERVER_REQUEST_CHATGPT_AUTH_TOKENS_REFRESH: (
+        ChatgptAuthTokensRefreshParams,
+        ChatgptAuthTokensRefreshResponse,
     ),
 }
 
