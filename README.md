@@ -100,7 +100,7 @@ mcp_servers = {
 }
 
 async with CodexClient(mcp_servers=mcp_servers) as client:
-    client.set_auto_approve()  # or pass on_approval=... / on_user_input=... to CodexClient
+    client.set_auto_approve()  # or pass on_approval / on_user_input / on_mcp_elicitation
     session = await client.thread_start(
         cwd=".",
         # The only builtin tools the model gets. Codex cannot turn off the last two.

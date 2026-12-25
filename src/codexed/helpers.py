@@ -29,13 +29,14 @@ def merge_config(
     tools: list[ToolConfig] | None,
     code_mode: bool | None,
     mcp_servers: Mapping[str, McpServerConfig] | None = None,
-    mcp_elicitation_for_approvals: bool = False,
+    mcp_elicitation_for_approvals: bool | None = None,
 ) -> dict[str, Any] | None:
     """Merge tools, code_mode, and mcp_servers into a config dict.
 
     Returns a new dict; ``config`` (and its nested tables) is left as it is. Entries of
     ``config`` win over the defaults, tools and MCP servers; ``code_mode`` and
-    ``mcp_elicitation_for_approvals`` are explicit and win over ``config``.
+    ``mcp_elicitation_for_approvals=True`` are explicit and win over ``config``, while
+    ``mcp_elicitation_for_approvals=False`` acts as a default that ``config`` can override.
     """
     merged = dict(config) if config else {}
     # Copies of the tables filled in below: never write into the caller's dicts.
@@ -45,8 +46,10 @@ def merge_config(
     if "codex_hooks" not in features:  # The deprecated name (Codex warns about it)
         features.setdefault("hooks", True)
     features.setdefault("realtime_conversation", True)
-    if mcp_elicitation_for_approvals:
+    if mcp_elicitation_for_approvals is True:
         features["tool_call_mcp_elicitation"] = True
+    elif mcp_elicitation_for_approvals is False:
+        features.setdefault("tool_call_mcp_elicitation", False)
     if tools is not None:
         merged = _merge(tools_to_config_dict(tools), merged)
     if mcp_servers:

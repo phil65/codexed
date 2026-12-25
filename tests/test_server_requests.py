@@ -264,3 +264,86 @@ async def test_a_cancelled_request_is_not_answered(monkeypatch: pytest.MonkeyPat
     with pytest.raises(asyncio.CancelledError):
         await task
     assert sent == []
+
+
+async def test_auto_approve_accepts_only_empty_mcp_tool_call_elicitations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = CodexClient()
+    client.set_auto_approve()
+    base = {
+        "threadId": "t",
+        "turnId": "u",
+        "serverName": "srv",
+        "environmentId": None,
+        "message": "Allow?",
+    }
+    # MCP tool call approval (empty form schema + codex_approval_kind): accepted without persist.
+    approval_req = {
+        **base,
+        "mode": "form",
+        "requestedSchema": {"type": "object", "properties": {}},
+        "_meta": META,
+    }
+    assert await _ask(client, "mcpServer/elicitation/request", approval_req, monkeypatch) == {
+        "action": "accept"
+    }
+
+    # Form with fields even if _meta carries the marker: declined.
+    form_with_fields = {
+        **base,
+        "mode": "form",
+        "requestedSchema": {"type": "object", "properties": {"token": {"type": "string"}}},
+        "_meta": META,
+    }
+    assert await _ask(client, "mcpServer/elicitation/request", form_with_fields, monkeypatch) == {
+        "action": "decline"
+    }
+
+    # URL elicitation (sign-in): declined.
+    url_req = {
+        **base,
+        "mode": "url",
+        "url": "https://example.com/auth",
+        "elicitationId": "e1",
+        "_meta": META,
+    }
+    assert await _ask(client, "mcpServer/elicitation/request", url_req, monkeypatch) == {
+        "action": "decline"
+    }
+
+    # Server's own empty confirmation without codex_approval_kind: declined.
+    other_req = {
+        **base,
+        "mode": "form",
+        "requestedSchema": {"type": "object", "properties": {}},
+    }
+    assert await _ask(client, "mcpServer/elicitation/request", other_req, monkeypatch) == {
+        "action": "decline"
+    }
+
+
+async def test_auto_approve_user_input_allows_mcp_tool_call_approval_questions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = CodexClient()
+    client.set_auto_approve()
+    request = {
+        "threadId": "t",
+        "turnId": "u",
+        "itemId": "i",
+        "questions": [
+            {
+                "id": "mcp_tool_call_approval_c1",
+                "header": "Approve tool",
+                "question": "Allow write?",
+                "options": [
+                    {"label": "Allow", "description": "Run once"},
+                    {"label": "Decline", "description": "Do not run"},
+                ],
+            }
+        ],
+    }
+    assert await _ask(client, "item/tool/requestUserInput", request, monkeypatch) == {
+        "answers": {"mcp_tool_call_approval_c1": {"answers": ["Allow"]}}
+    }

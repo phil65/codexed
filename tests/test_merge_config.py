@@ -73,3 +73,85 @@ def test_tools_restrict_next_to_other_settings_of_the_same_tables() -> None:
         "context_size": "high",
         "location": {"city": "Berlin"},
     }
+
+
+def test_mcp_elicitation_for_approvals_false_sets_default_without_overriding_config() -> None:
+    merged = merge_config(None, None, None, mcp_elicitation_for_approvals=False)
+    assert merged is not None
+    assert merged["features"]["tool_call_mcp_elicitation"] is False
+
+    kept = merge_config(
+        {"features": {"tool_call_mcp_elicitation": True}},
+        None,
+        None,
+        mcp_elicitation_for_approvals=False,
+    )
+    assert kept is not None
+    assert kept["features"]["tool_call_mcp_elicitation"] is True
+
+
+async def test_client_sets_tool_call_mcp_elicitation_based_on_registered_handler() -> None:
+    from typing import Any
+
+    from codexed import CodexClient
+    from codexed.models import McpServerElicitationResponse, ToolRequestUserInputResponse
+
+    async def user_input(_params: Any) -> ToolRequestUserInputResponse:
+        return ToolRequestUserInputResponse(answers={})
+
+    async def elicitation(_params: Any) -> McpServerElicitationResponse:
+        return McpServerElicitationResponse(action="accept")
+
+    async def capture_features(client: CodexClient, config: dict[str, Any] | None = None) -> Any:
+        sent: list[dict[str, Any]] = []
+
+        async def send_request(method: str, params: Any = None) -> dict[str, Any]:
+            sent.append(params.model_dump(by_alias=True, exclude_none=True))
+            return {
+                "thread": {
+                    "id": "t1",
+                    "cliVersion": "0.180.0",
+                    "createdAt": 1,
+                    "updatedAt": 1,
+                    "cwd": "/",
+                    "ephemeral": True,
+                    "modelProvider": "openai",
+                    "preview": "",
+                    "source": "appServer",
+                    "status": {"type": "idle"},
+                    "turns": [],
+                },
+                "model": "m",
+                "modelProvider": "openai",
+                "cwd": "/",
+                "approvalPolicy": "on-request",
+                "sandbox": {"type": "readOnly"},
+            }
+
+        client.dispatch.send_request = send_request  # type: ignore[method-assign]
+        await client.thread_start(config=config)
+        return sent[0]["config"]["features"]
+
+    # No elicitation handler (e.g. only on_user_input): turns the feature off so on_user_input runs
+    assert (await capture_features(CodexClient(on_user_input=user_input)))[
+        "tool_call_mcp_elicitation"
+    ] is False
+    # Explicit config wins over the automatic False default
+    assert (
+        await capture_features(
+            CodexClient(on_user_input=user_input),
+            config={"features": {"tool_call_mcp_elicitation": True}},
+        )
+    )["tool_call_mcp_elicitation"] is True
+    # With on_mcp_elicitation registered: leave Codex's default alone
+    assert "tool_call_mcp_elicitation" not in await capture_features(
+        CodexClient(on_mcp_elicitation=elicitation)
+    )
+    # With set_auto_approve(): elicitation handler is registered, leave Codex's default alone
+    auto_client = CodexClient()
+    auto_client.set_auto_approve()
+    assert "tool_call_mcp_elicitation" not in await capture_features(auto_client)
+    # Explicit mcp_elicitation_for_approvals=True forces it on
+    assert (await capture_features(CodexClient(mcp_elicitation_for_approvals=True)))[
+        "tool_call_mcp_elicitation"
+    ] is True
