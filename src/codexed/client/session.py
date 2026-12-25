@@ -139,6 +139,11 @@ def _ensure_strict_node(
                     defs[def_name] = _ensure_strict_node(def_schema, root=root, seen_refs=seen_refs)
 
     node.pop("default", None)
+    # Pydantic checks both when it parses the answer
+    node.pop("uniqueItems", None)  # of a set
+    if "oneOf" in node and "anyOf" not in node:  # of a discriminated union
+        node["anyOf"] = node.pop("oneOf")
+        node.pop("discriminator", None)
 
     ref = node.get("$ref")
     if isinstance(ref, str) and len(node) > 1:
