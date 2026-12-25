@@ -118,6 +118,10 @@ class CodexFS:
     ) -> list[FsReadDirectoryEntry]:
         """List child entries for a directory.
 
+        When ``recursive`` is True, nested entries carry their path relative to ``path``
+        (e.g. ``a/__init__.py``), and directory symlinks are listed without recursing into
+        them to avoid symlink loops.
+
         Args:
             path: Absolute directory path to read.
             recursive: If True, recursively list all descendant entries.
@@ -125,16 +129,37 @@ class CodexFS:
         Returns:
             List of directory entries with fileName, isDirectory, isFile.
         """
+        return await self._read_directory(path, recursive=recursive, prefix="")
+
+    async def _read_directory(
+        self,
+        path: str,
+        *,
+        recursive: bool,
+        prefix: str,
+    ) -> list[FsReadDirectoryEntry]:
         params = FsReadDirectoryParams(path=path)
         result = await self._client.dispatch.send_request("fs/readDirectory", params)
         entries = FsReadDirectoryResponse.model_validate(result).entries
+        prefixed = [
+            entry.model_copy(update={"file_name": f"{prefix}/{entry.file_name}"})
+            if prefix
+            else entry
+            for entry in entries
+        ]
         if not recursive:
-            return entries
-        all_entries = list(entries)
-        for entry in entries:
+            return prefixed
+        all_entries = list(prefixed)
+        base = path.rstrip("/")
+        for entry, prefixed_entry in zip(entries, prefixed):
             if entry.is_directory:
-                sub_path = f"{path.rstrip('/')}/{entry.file_name}"
-                sub_entries = await self.read_directory(sub_path, recursive=True)
+                sub_path = f"{base}/{entry.file_name}"
+                meta = await self.get_metadata(sub_path)
+                if meta.is_symlink:
+                    continue
+                sub_entries = await self._read_directory(
+                    sub_path, recursive=True, prefix=prefixed_entry.file_name
+                )
                 all_entries.extend(sub_entries)
         return all_entries
 
