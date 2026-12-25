@@ -34,16 +34,16 @@ STDOUT_LINE_LIMIT = 64 * 1024 * 1024
 STDERR_TAIL_LINES = 50
 """Last stderr lines kept for the error when the server exits."""
 
-_JSON_ID_RE = re.compile(r'"id"\s*:\s*(\d+|"(?:[^"\\]|\\.)*")')
-_JSON_METHOD_RE = re.compile(r'"method"\s*:')
+# At the start of the line: an "id" or "method" inside of the result says nothing.
+_RESPONSE_ID_RE = re.compile(
+    r'\s*\{\s*(?:"jsonrpc"\s*:\s*"[^"]*"\s*,\s*)?"id"\s*:\s*(\d+|"(?:[^"\\]|\\.)*")'
+    r'\s*,\s*"(?:result|error)"'
+)
 
 
 def _extract_response_id(preview: bytes) -> int | str | None:
     """Extract the JSON-RPC request ID from the start of a skipped response frame."""
-    text = preview.decode(errors="replace")
-    if _JSON_METHOD_RE.search(text):
-        return None
-    match = _JSON_ID_RE.search(text)
+    match = _RESPONSE_ID_RE.match(preview.decode(errors="replace"))
     if match is None:
         return None
     try:

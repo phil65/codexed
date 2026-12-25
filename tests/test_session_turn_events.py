@@ -232,6 +232,48 @@ async def test_cancelling_second_stream_does_not_interrupt_shared_turn() -> None
     assert client._turn_queues == {}
 
 
+@pytest.mark.parametrize("both_starts_pending", [False, True])
+async def test_stream_that_joins_a_turn_gets_events_read_with_its_start_response(
+    both_starts_pending: bool,
+) -> None:
+    """The response and the end of the shared turn can come in one read."""
+    client = CodexClient()
+    received: list[Any] = []
+    client.add_event_listener(received.append)
+    starts: list[asyncio.Future[dict[str, Any]]] = []
+
+    async def send_request(method: str, params: Any = None) -> dict[str, Any]:
+        starts.append(asyncio.get_running_loop().create_future())
+        return await starts[-1]
+
+    client.dispatch.send_request = send_request  # type: ignore[method-assign]
+    response = ThreadResponse.model_construct(thread=type("T", (), {"id": THREAD_ID})())
+    session = Session(client, response)
+    started = {"turn": {"id": TURN_ID, "items": [], "status": "inProgress"}}
+
+    async def run() -> list[str]:
+        return [event.method async for event in session.turn_stream("q")]
+
+    first = asyncio.create_task(run())
+    while len(starts) < 1:
+        await asyncio.sleep(0)
+    if not both_starts_pending:
+        starts[0].set_result(started)
+        while not client._turn_queues:
+            await asyncio.sleep(0)
+    second = asyncio.create_task(run())
+    while len(starts) < 2:  # noqa: PLR2004
+        await asyncio.sleep(0)
+    if both_starts_pending:
+        starts[0].set_result(started)
+    starts[1].set_result(started)
+    await client._handle_notification(*completed("done"))
+    results = await asyncio.wait_for(asyncio.gather(first, second), 2)
+    assert results == [["turn/completed"], ["turn/completed"]]
+    assert received == []
+    assert client._turn_buffer == []
+
+
 async def test_invalid_turn_completed_ends_stream_with_error() -> None:
     """A turn/completed that fails validation must end turn_stream instead of hanging."""
     bad_item = {"type": "agentMessage", "id": "m1", "text": "hi", "phase": "brand_new_phase"}
