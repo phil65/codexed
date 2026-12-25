@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Mapping
 import inspect
 import logging
 from typing import TYPE_CHECKING, Any
+import uuid
 from warnings import deprecated
 
 from pydantic import TypeAdapter, ValidationError
@@ -24,6 +25,7 @@ from codexed.models import (
     CollaborationModeListResponse,
     CommandExecParams,
     CommandExecResponse,
+    CommandExecTerminateParams,
     ConfigBatchWriteParams,
     ConfigReadParams,
     ConfigReadResponse,
@@ -130,6 +132,9 @@ if TYPE_CHECKING:
     from codexed.transport import Transport
 
 logger = logging.getLogger(__name__)
+
+TERMINATE_COMMAND_TIMEOUT = 5.0
+"""Seconds a cancelled ``command_exec`` waits for its ``command/exec/terminate``."""
 
 type EventListener = Callable[[CodexEvent], Awaitable[None] | None]
 """Receives events that belong to no running turn."""
@@ -815,17 +820,34 @@ class CodexClient:
 
         Returns:
             CommandExecResponse with exit_code, stdout, stderr
+
+        Cancelling it ends the command (``command/exec/terminate``).
         """
+        process_id = f"codexed-{uuid.uuid4()}"  # without one, it could not be terminated
         params = CommandExecParams(
             command=command,
+            process_id=process_id,
             cwd=cwd,
             output_bytes_cap=output_bytes_cap,
             sandbox_policy=sandbox_policy,
             timeout_ms=timeout_ms,
             permission_profile=permission_profile,
         )
-        result = await self.dispatch.send_request("command/exec", params)
+        try:
+            result = await self.dispatch.send_request("command/exec", params)
+        except asyncio.CancelledError:
+            await self._terminate_command(process_id)
+            raise
         return CommandExecResponse.model_validate(result)
+
+    async def _terminate_command(self, process_id: str) -> None:
+        """Stop a command whose caller was cancelled (best effort, bounded)."""
+        params = CommandExecTerminateParams(process_id=process_id)
+        try:
+            async with asyncio.timeout(TERMINATE_COMMAND_TIMEOUT):
+                await self.dispatch.send_request("command/exec/terminate", params)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Terminating command %s failed: %s", process_id, exc)
 
     # ========================================================================
     # MCP server methods

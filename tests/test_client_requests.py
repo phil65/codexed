@@ -1,5 +1,6 @@
 """Request wrappers: method names, sent params and parsed responses."""
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -177,6 +178,31 @@ async def test_mcp_resource_read_keeps_meta_and_mime_type() -> None:
         assert item.meta == {"k": 1}
         assert item.mime_type == "text/plain"
         assert getattr(item, "text", None) == "hi"
+
+
+async def test_cancelled_command_is_terminated() -> None:
+    client = CodexClient()
+    sent: list[tuple[str, Any]] = []
+    running = asyncio.Event()
+
+    async def send_request(method: str, params: Any = None) -> dict[str, Any]:
+        sent.append((method, params.process_id))
+        if method == "command/exec" and params.command == ["slow"]:
+            running.set()
+            await asyncio.Event().wait()
+        return {"exitCode": 0, "stdout": "", "stderr": ""}
+
+    client.dispatch.send_request = send_request  # type: ignore[method-assign]
+    assert (await client.command_exec(["fast"])).exit_code == 0
+    task = asyncio.create_task(client.command_exec(["slow"]))
+    await running.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    methods, process_ids = zip(*sent, strict=True)
+    assert methods == ("command/exec", "command/exec", "command/exec/terminate")
+    assert process_ids[1] == process_ids[2]
+    assert process_ids[0] != process_ids[1]
 
 
 def _turns_page() -> dict[str, Any]:
