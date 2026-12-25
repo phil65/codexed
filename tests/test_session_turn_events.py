@@ -4,7 +4,7 @@ import asyncio
 import logging
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import pytest
 
 from codexed import CodexClient, Session, TurnFailedError
@@ -256,3 +256,122 @@ async def test_invalid_final_error_notification_ends_stream_with_error() -> None
     session = make_session([bad_error])
     with pytest.raises(TurnFailedError, match=r"error"):
         await asyncio.wait_for(consume(session), 2)
+
+
+async def test_structured_output_schema_is_strict() -> None:
+    class Entry(BaseModel):
+        path: str
+        tag: str | None = None
+
+    class FileList(BaseModel):
+        files: list[Entry]
+        primary: Entry = Field(description="Main entry")
+        note: str | None = None
+        default: str = "fallback"
+
+    sent_schemas: list[dict[str, Any]] = []
+    client = CodexClient()
+    tasks: list[asyncio.Task[None]] = []
+
+    async def send_request(method: str, params: Any) -> dict[str, Any]:
+        assert method == "turn/start"
+        dumped = params.model_dump(by_alias=True, exclude_none=True)
+        sent_schemas.append(dumped["outputSchema"])
+
+        async def emit() -> None:
+            payload = (
+                '{"files": [], "primary": {"path": "a.py", "tag": null},'
+                ' "note": null, "default": "ok"}'
+            )
+            await client._handle_notification(*completed(payload))
+
+        tasks.append(asyncio.get_running_loop().create_task(emit()))
+        return {"turn": {"id": TURN_ID, "items": [], "status": "inProgress"}}
+
+    client.dispatch.send_request = send_request  # type: ignore[method-assign]
+    response = ThreadResponse.model_construct(thread=type("T", (), {"id": THREAD_ID})())
+    session = Session(client, response)
+
+    result = await asyncio.wait_for(session.turn_stream_structured("list", FileList), 5)
+    assert result.default == "ok"
+
+    (schema,) = sent_schemas
+    assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == {"files", "primary", "note", "default"}
+    assert "default" in schema["properties"]
+    assert "default" not in schema["properties"]["default"]
+    assert "default" not in schema["properties"]["note"]
+    # Described $ref field is inlined so no sibling keys sit next to $ref.
+    primary_schema = schema["properties"]["primary"]
+    assert "$ref" not in primary_schema
+    assert primary_schema["description"] == "Main entry"
+    assert primary_schema["additionalProperties"] is False
+    assert set(primary_schema["required"]) == {"path", "tag"}
+    # Nested $defs object is also strict.
+    entry_def = schema["$defs"]["Entry"]
+    assert entry_def["additionalProperties"] is False
+    assert set(entry_def["required"]) == {"path", "tag"}
+    assert "default" not in entry_def["properties"]["tag"]
+
+
+async def test_output_schema_dict_is_passed_through_unchanged() -> None:
+    raw_schema = {"type": "object", "properties": {"a": {"type": "string"}}}
+    sent: list[dict[str, Any]] = []
+    client = CodexClient()
+    tasks: list[asyncio.Task[None]] = []
+
+    async def send_request(method: str, params: Any) -> dict[str, Any]:
+        sent.append(params.model_dump(by_alias=True, exclude_none=True))
+        tasks.append(
+            asyncio.get_running_loop().create_task(
+                client._handle_notification(*completed('{"a": "x"}'))
+            )
+        )
+        return {"turn": {"id": TURN_ID, "items": [], "status": "inProgress"}}
+
+    client.dispatch.send_request = send_request  # type: ignore[method-assign]
+    session = Session(
+        client, ThreadResponse.model_construct(thread=type("T", (), {"id": THREAD_ID})())
+    )
+    async for _ in session.turn_stream("q", output_schema=raw_schema):
+        pass
+    assert sent[0]["outputSchema"] == raw_schema
+
+
+async def test_output_schema_with_arbitrary_mapping_raises_value_error() -> None:
+    class WithDict(BaseModel):
+        extra: dict[str, int]
+
+    session = make_session([])
+    with pytest.raises(ValueError, match="additionalProperties"):
+        await asyncio.wait_for(session.turn_stream_structured("q", WithDict), 1)
+
+
+async def test_turn_stream_structured_raises_turn_failed_error_on_interrupted_turn() -> None:
+    interrupted = (
+        "turn/completed",
+        {"threadId": THREAD_ID, "turn": {"id": TURN_ID, "items": [], "status": "interrupted"}},
+    )
+    session = make_session([interrupted])
+    with pytest.raises(TurnFailedError, match="interrupted") as exc_info:
+        await asyncio.wait_for(session.turn_stream_structured("q", Answer), 5)
+    assert exc_info.value.turn_id == TURN_ID
+
+
+async def test_turn_stream_structured_raises_turn_failed_error_on_failed_turn() -> None:
+    failed = (
+        "turn/completed",
+        {
+            "threadId": THREAD_ID,
+            "turn": {
+                "id": TURN_ID,
+                "items": [],
+                "status": "failed",
+                "error": {"message": "context window exceeded"},
+            },
+        },
+    )
+    session = make_session([failed])
+    with pytest.raises(TurnFailedError, match="context window exceeded") as exc_info:
+        await asyncio.wait_for(session.turn_stream_structured("q", Answer), 5)
+    assert exc_info.value.turn_id == TURN_ID
