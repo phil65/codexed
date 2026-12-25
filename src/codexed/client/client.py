@@ -196,10 +196,12 @@ class CodexClient:
             on_close=self._handle_close,
         )
         self._turn_queues: dict[str, list[asyncio.Queue[CodexEvent | Exception | None]]] = {}
-        # Turn events that arrive while a turn/start (or review/start) request is pending
-        # and have no queue yet: the response and the first events can come in one read.
+        # Turn events that arrive while a turn/start (or review/start) request is pending: the
+        # response and the first events can come in one read, before the stream has its queue.
+        # Also those of a turn with queues, as the pending request can join it. The flag says
+        # whether a stream got the item.
         self._pending_turn_starts = 0
-        self._turn_buffer: list[tuple[str, CodexEvent | Exception]] = []
+        self._turn_buffer: list[tuple[str, CodexEvent | Exception, bool]] = []
         self._realtime_queues: dict[str, asyncio.Queue[CodexEvent | None]] = {}
         self._event_listeners: list[EventListener] = []
         self._active_threads: set[str] = set()
@@ -1147,14 +1149,17 @@ class CodexClient:
             turn_id = turn.get("id")
 
         turn_key = f"{thread_id}:{turn_id}" if thread_id and turn_id else None
-        turn_queues = self._turn_queues.get(turn_key) if turn_key else None
-        if turn_queues:
-            for turn_queue in list(turn_queues):
-                await turn_queue.put(event)
-        elif turn_key and self._pending_turn_starts:
-            self._turn_buffer.append((turn_key, event))
-        else:
+        if turn_key is None or not self._put_turn_item(turn_key, event):
             await self._notify_listeners(event)
+
+    def _put_turn_item(self, turn_key: str, item: CodexEvent | Exception) -> bool:
+        """Pass an item to the turn's streams, also to those whose start is still pending."""
+        queues = self._turn_queues.get(turn_key, [])
+        for queue in queues:
+            queue.put_nowait(item)
+        if self._pending_turn_starts:
+            self._turn_buffer.append((turn_key, item, bool(queues)))
+        return bool(queues or self._pending_turn_starts)
 
     async def _route_invalid_terminal_notification(
         self,
@@ -1177,17 +1182,12 @@ class CodexClient:
             return
         if not thread_id or not turn_id:
             return
-        turn_key = f"{thread_id}:{turn_id}"
         error = TurnFailedError(
             f"Failed to parse {method} notification: {detail}",
             turn_id=turn_id,
         )
         error.__cause__ = exc
-        if turn_queues := self._turn_queues.get(turn_key):
-            for turn_queue in list(turn_queues):
-                await turn_queue.put(error)
-        elif self._pending_turn_starts:
-            self._turn_buffer.append((turn_key, error))
+        self._put_turn_item(f"{thread_id}:{turn_id}", error)
 
     def _log_invalid_notification(self, method: str, exc: ValidationError) -> str:
         """Log a notification the models reject: WARNING once per method, then DEBUG.
@@ -1230,23 +1230,18 @@ class CodexClient:
         go to the listeners.
         """
         if turn_key is not None:
-            queues = self._turn_queues.setdefault(turn_key, [])
-            queues.append(queue)
-            rest: list[tuple[str, CodexEvent | Exception]] = []
-            for key, item in self._turn_buffer:
-                if key == turn_key:
-                    for q in queues:
-                        q.put_nowait(item)
-                else:
-                    rest.append((key, item))
-            self._turn_buffer = rest
+            self._turn_queues.setdefault(turn_key, []).append(queue)
+            for index, (key, item, _) in enumerate(self._turn_buffer):
+                if key == turn_key:  # Kept in the buffer: another pending start can join the turn
+                    queue.put_nowait(item)
+                    self._turn_buffer[index] = (key, item, True)
             if self.dispatch.closed_error is not None:
                 queue.put_nowait(None)  # the connection ended before the queue existed
         self._pending_turn_starts -= 1
-        if not self._pending_turn_starts and self._turn_buffer:
+        if not self._pending_turn_starts:
             leftovers, self._turn_buffer = self._turn_buffer, []
-            for _, item in leftovers:
-                if not isinstance(item, Exception):
+            for _, item, streamed in leftovers:
+                if not streamed and not isinstance(item, Exception):
                     await self._notify_listeners(item)
 
     def _unregister_turn_queue(

@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, Any, Self
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from codexed.models.base import CodexBaseModel
 from codexed.models.codex_types import ApprovalDecision, ElicitationAction, PermissionGrantScope
@@ -107,7 +107,9 @@ class McpServerElicitationResponse(CodexBaseModel):
 class ChatgptAuthTokensRefreshResponse(CodexBaseModel):
     """Response for account/chatgptAuthTokens/refresh server request."""
 
-    access_token: str
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    access_token: str = Field(repr=False)
     chatgpt_account_id: str
     chatgpt_plan_type: str | None = None
 
