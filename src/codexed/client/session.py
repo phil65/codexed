@@ -239,12 +239,14 @@ class Session:
         # still forgets the queue and interrupts the turn.
         try:
             try:
-                turn_result = await self._client.dispatch.send_request("turn/start", params)
+                turn_result, cancelled = await self._send_start("turn/start", params)
                 response = TurnStartResponse.model_validate(turn_result)
                 turn_id = response.turn.id
                 turn_key = f"{self.thread_id}:{turn_id}"
             finally:
                 await self._client._end_turn_start(turn_key, turn_queue)
+            if cancelled is not None:
+                raise cancelled
             while True:
                 event = await turn_queue.get()
                 match event:
@@ -309,6 +311,28 @@ class Session:
         """
         params = TurnInterruptParams(thread_id=self.thread_id, turn_id=turn_id)
         await self._client.dispatch.send_request("turn/interrupt", params)
+
+    async def _send_start(
+        self, method: str, params: TurnStartParams | ReviewStartParams
+    ) -> tuple[Any, asyncio.CancelledError | None]:
+        """Send a request that starts a turn.
+
+        If the caller is cancelled meanwhile, Codex runs the turn all the same, and only the
+        response has the ID to interrupt it: wait for it (bounded).
+
+        Returns:
+            The result, and the cancellation the caller has to raise after its cleanup
+        """
+        request = asyncio.create_task(self._client.dispatch.send_request(method, params))
+        try:
+            return await asyncio.shield(request), None
+        except asyncio.CancelledError as cancelled:
+            try:
+                async with asyncio.timeout(ABANDONED_TURN_INTERRUPT_TIMEOUT):
+                    return await request, cancelled
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("%s failed after it was cancelled: %s", method, exc)
+                raise cancelled from None
 
     async def _interrupt_abandoned_turn(self, thread_id: str, turn_id: str) -> None:
         """Stop a turn whose stream was cancelled or closed early (best effort, bounded)."""
@@ -630,13 +654,15 @@ class Session:
         self._client._begin_turn_start()
         try:  # One try, as in turn_stream
             try:
-                result = await self._client.dispatch.send_request("review/start", params)
+                result, cancelled = await self._send_start("review/start", params)
                 response = ReviewStartResponse.model_validate(result)
                 turn_id = response.turn.id
                 review_thread_id = response.review_thread_id
                 turn_key = f"{review_thread_id}:{turn_id}"
             finally:
                 await self._client._end_turn_start(turn_key, turn_queue)
+            if cancelled is not None:
+                raise cancelled
             while True:
                 event = await turn_queue.get()
                 match event:
