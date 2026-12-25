@@ -49,9 +49,16 @@ class CodexSkills:
         params = SkillsListParams(cwds=cwds, force_reload=force_reload)
         result = await self._client.dispatch.send_request("skills/list", params)
         response = SkillsListResponse.model_validate(result)
-        if response.data:
-            return response.data[0].skills
-        return []
+        skills: list[SkillMetadata] = []
+        seen_paths: set[str] = set()
+        for entry in response.data:
+            for error in entry.errors:
+                logger.warning("Skill error in %s (%s): %s", entry.cwd, error.path, error.message)
+            for skill in entry.skills:
+                if skill.path not in seen_paths:
+                    seen_paths.add(skill.path)
+                    skills.append(skill)
+        return skills
 
     async def config_write(self, path: str, *, enabled: bool) -> None:
         """Write skills configuration.

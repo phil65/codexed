@@ -919,7 +919,7 @@ class CodexClient:
         Args:
             key_path: Dotted key path (e.g., "model")
             value: Value to write (None removes the key)
-            merge_strategy: How to merge (replace or merge)
+            merge_strategy: How to merge (replace or upsert)
             file_path: Optional config file path
             expected_version: Optional expected version for optimistic locking
 
