@@ -4,10 +4,12 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
+    SerializerFunctionWrapHandler,
     TypeAdapter,
     ValidationError,
     ValidatorFunctionWrapHandler,
     field_validator,
+    model_serializer,
 )
 
 from codexed.models.base import IS_DEV, CodexBaseModel
@@ -18,7 +20,12 @@ from codexed.models.misc import (
     NetworkPolicyAmendment,
     ToolRequestUserInputQuestion,
 )
-from codexed.models.v2_protocol import CommandAction, RequestPermissionProfile
+from codexed.models.v2_protocol import (
+    CommandAction,
+    ConfigBatchWriteParams as _ConfigBatchWriteParams,
+    ConfigValueWriteParams as _ConfigValueWriteParams,
+    RequestPermissionProfile,
+)
 
 
 if TYPE_CHECKING:
@@ -51,6 +58,35 @@ class SkillsRemoteExportParams(CodexBaseModel):
     """
 
     hazelnut_id: str
+
+
+# ============================================================================
+# Config params
+# ============================================================================
+
+
+class ConfigValueWriteParams(_ConfigValueWriteParams):
+    """Parameters for config/value/write request.
+
+    The required ``value`` may be null (it removes the key): sent also with ``exclude_none``.
+    """
+
+    @model_serializer(mode="wrap")
+    def _keep_null(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        return data if self.value is not None else {**data, "value": None}
+
+
+class ConfigBatchWriteParams(_ConfigBatchWriteParams):
+    """Parameters for config/batchWrite request (null values as in ConfigValueWriteParams)."""
+
+    @model_serializer(mode="wrap")
+    def _keep_null(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        for edit, dumped in zip(self.edits, data["edits"]):
+            if edit.value is None:
+                dumped["value"] = None
+        return data
 
 
 # ============================================================================

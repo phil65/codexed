@@ -892,7 +892,7 @@ class CodexClient:
 
         Args:
             key_path: Dotted key path (e.g., "model")
-            value: Value to write
+            value: Value to write (None removes the key)
             merge_strategy: How to merge (replace or merge)
             file_path: Optional config file path
             expected_version: Optional expected version for optimistic locking
@@ -920,7 +920,7 @@ class CodexClient:
         """Batch write config values.
 
         Args:
-            edits: List of ConfigEdit objects
+            edits: List of ConfigEdit objects (a value of None removes the key)
             file_path: Optional config file path
             expected_version: Optional expected version for optimistic locking
 
