@@ -3,6 +3,7 @@
 Payloads as codex-cli 0.174 sent them live, or after the schema of 0.177.
 """
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -220,3 +221,46 @@ async def test_an_answer_to_something_else_is_an_error(monkeypatch: pytest.Monke
     monkeypatch.setattr(client.dispatch._transport, "send", send)
     await client._handle_server_request("item/permissions/requestApproval", 1, PERMISSIONS)
     assert [m["error"]["code"] for m in sent] == [-32603]
+
+
+async def test_a_handler_that_ends_cancelled_is_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """E.g. the UI cancelled the future behind its dialog: Codex waits without a timeout."""
+
+    async def approve(params: Any) -> ServerRequestResponse:
+        dialog: asyncio.Future[ServerRequestResponse] = asyncio.Future()
+        dialog.cancel()
+        return await dialog
+
+    client = CodexClient(on_approval=approve)
+    sent: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    monkeypatch.setattr(client.dispatch._transport, "send", send)
+    await client._handle_server_request("item/commandExecution/requestApproval", 1, COMMAND)
+    assert [(m["id"], m["error"]["code"]) for m in sent] == [(1, -32603)]
+
+
+async def test_a_cancelled_request_is_not_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server no longer waits, or the client stops."""
+    asked = asyncio.Event()
+
+    async def approve(params: Any) -> ServerRequestResponse:
+        asked.set()
+        return await asyncio.Future()
+
+    client = CodexClient(on_approval=approve)
+    sent: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    monkeypatch.setattr(client.dispatch._transport, "send", send)
+    method = "item/commandExecution/requestApproval"
+    task = asyncio.create_task(client._handle_server_request(method, 1, COMMAND))
+    await asked.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert sent == []
