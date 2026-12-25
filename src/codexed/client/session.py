@@ -230,7 +230,7 @@ class Session:
             environments=environments,
             permissions=permissions,
         )
-        turn_queue: asyncio.Queue[CodexEvent | None] = asyncio.Queue()
+        turn_queue: asyncio.Queue[CodexEvent | Exception | None] = asyncio.Queue()
         turn_key: str | None = None
         turn_id: str | None = None
         finished = False  # The turn ended (or the connection did): nothing to interrupt
@@ -253,6 +253,9 @@ class Session:
                     case None:
                         finished = True
                         raise self._connection_closed()
+                    case Exception() as err:
+                        finished = True
+                        raise err
                     case TurnCompletedEvent():
                         finished = True
                         yield event
@@ -270,9 +273,12 @@ class Session:
                     case _:
                         yield event
         finally:
-            if turn_key is not None:
-                self._client._turn_queues.pop(turn_key, None)
-            if turn_id is not None and not finished:  # Cancelled, or closed early
+            has_other_streams = (
+                self._client._unregister_turn_queue(turn_key, turn_queue)
+                if turn_key is not None
+                else False
+            )
+            if turn_id is not None and not finished and not has_other_streams:
                 await self._interrupt_abandoned_turn(self.thread_id, turn_id)
 
     async def turn_steer(
@@ -647,7 +653,7 @@ class Session:
         interrupts the review turn.
         """
         params = ReviewStartParams(thread_id=self.thread_id, target=target, delivery=delivery)
-        turn_queue: asyncio.Queue[CodexEvent | None] = asyncio.Queue()
+        turn_queue: asyncio.Queue[CodexEvent | Exception | None] = asyncio.Queue()
         turn_key: str | None = None
         turn_id: str | None = None
         review_thread_id = self.thread_id
@@ -670,6 +676,9 @@ class Session:
                     case None:
                         finished = True
                         raise self._connection_closed()
+                    case Exception() as err:
+                        finished = True
+                        raise err
                     case TurnCompletedEvent():
                         finished = True
                         yield event
@@ -682,9 +691,12 @@ class Session:
                     case _:
                         yield event
         finally:
-            if turn_key is not None:
-                self._client._turn_queues.pop(turn_key, None)
-            if turn_id is not None and not finished:  # Cancelled, or closed early
+            has_other_streams = (
+                self._client._unregister_turn_queue(turn_key, turn_queue)
+                if turn_key is not None
+                else False
+            )
+            if turn_id is not None and not finished and not has_other_streams:
                 # Whatever runs there: the review's turn runs under another ID than its own
                 await self._interrupt_abandoned_turn(review_thread_id, "")
 

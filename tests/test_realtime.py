@@ -193,3 +193,36 @@ async def test_exit_does_not_wait_forever_for_the_closed_notification(
             pass
     assert server.methods() == ["thread/realtime/start", "thread/realtime/stop"]
     assert f"realtime:{THREAD_ID}" not in server.client._realtime_queues
+
+
+async def test_second_realtime_session_is_rejected_without_disturbing_the_first() -> None:
+    server = FakeServer([STARTED])
+    async with server.session.realtime("audio") as first:
+        with pytest.raises(RealtimeError, match="already open") as info:
+            async with server.session.realtime("audio"):
+                pytest.fail("second session must not start while first is open")
+        assert info.value.thread_id == THREAD_ID
+        # Second start was rejected client-side; the first session still gets its events.
+        assert server.methods() == ["thread/realtime/start"]
+        await server.client._handle_notification(*DELTA)
+        event = await asyncio.wait_for(anext(first), 2)
+        assert isinstance(event, ThreadRealtimeTranscriptDeltaMessage)
+        assert event.params.delta == "hi"
+    assert not server.client._realtime_queues
+
+
+async def test_new_realtime_session_after_closed_is_not_removed_by_old_exit() -> None:
+    server = FakeServer([STARTED])
+    first = await server.session.realtime("audio").__aenter__()
+    await server.client._handle_notification(*CLOSED)
+    closed_event = await asyncio.wait_for(anext(first), 2)
+    assert closed_event.method == "thread/realtime/closed"
+
+    # A new session starts on the same thread before the old context exits.
+    async with server.session.realtime("audio") as second:
+        await first.__aexit__(None, None, None)
+        await server.client._handle_notification(*DELTA)
+        event = await asyncio.wait_for(anext(second), 2)
+        assert isinstance(event, ThreadRealtimeTranscriptDeltaMessage)
+        assert event.params.delta == "hi"
+    assert not server.client._realtime_queues
