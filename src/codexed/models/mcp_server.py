@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 
 ResourceContents = TextResourceContents | BlobResourceContents
@@ -54,12 +54,21 @@ class _McpServer(BaseModel):
                 yield name, value
 
     def to_config_toml(self, name: str) -> str:
-        """The ``mcp_servers`` entry as a ``--config`` override."""
+        """The ``mcp_servers`` entry as a ``--config`` override.
+
+        A name that is no bare TOML key (``my.server``) needs an override of the whole table,
+        which replaces the overrides of other servers: see `mcp_servers_to_config_toml`.
+        """
+        if _is_bare_key(name):
+            return f"mcp_servers.{name}={self._to_inline_table()}"
+        return mcp_servers_to_config_toml({name: self})
+
+    def _to_inline_table(self) -> str:
         values = self.model_dump(exclude_none=True, exclude_defaults=True)
         parts = [
             f"{key} = {_toml_value(values[key])}" for key in self._toml_keys() if key in values
         ]
-        return f"mcp_servers.{name}={{{', '.join(parts)}}}"
+        return f"{{{', '.join(parts)}}}"
 
     @classmethod
     def _toml_keys(cls) -> list[str]:
@@ -98,8 +107,22 @@ def _toml_value(value: Any) -> str:
             raise TypeError(f"Not a config value: {type(value).__name__}")
 
 
+def _is_bare_key(key: str) -> bool:
+    return re.fullmatch(r"[A-Za-z0-9_-]+", key) is not None
+
+
 def _toml_key(key: str) -> str:
-    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else _toml_value(key)
+    return key if _is_bare_key(key) else _toml_value(key)
 
 
 McpServerConfig = StdioMcpServer | HttpMcpServer
+
+
+def mcp_servers_to_config_toml(servers: Mapping[str, _McpServer]) -> str:
+    """All ``servers`` as one ``--config`` override.
+
+    Codex splits the key of an override at every dot, quoted or not: only inside of the value
+    can a server name have one.
+    """
+    tables = (f"{_toml_key(name)} = {srv._to_inline_table()}" for name, srv in servers.items())
+    return f"mcp_servers={{{', '.join(tables)}}}"

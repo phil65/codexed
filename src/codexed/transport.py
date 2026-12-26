@@ -15,6 +15,7 @@ import anyenv
 from stdiorpc import ChannelClosedError, Framing, StdioChannel
 
 from codexed.exceptions import CodexProcessError, TransportClosedError
+from codexed.models.mcp_server import mcp_servers_to_config_toml
 
 
 if TYPE_CHECKING:
@@ -152,11 +153,10 @@ class StdioTransport:
         cmd = [self._command, "app-server"]
         if self._profile:
             cmd.extend(["--profile", self._profile])
-        for server_name, server_config in self._mcp_servers.items():
-            config_str = server_config.to_config_toml(server_name)
-            cmd.extend(["--config", config_str])
+        if self._mcp_servers:
+            cmd.extend(["--config", mcp_servers_to_config_toml(self._mcp_servers)])
 
-        # Names only: the config strings contain the headers and env values of the servers.
+        # Names only: the config string contains the headers and env values of the servers.
         logger.info(
             "Starting Codex app-server: %s (profile: %s, MCP servers: %s)",
             self._command,

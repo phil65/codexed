@@ -1,7 +1,7 @@
 """Realtime sessions: start parameters, WebRTC SDP answer, start failures and requests."""
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -12,6 +12,10 @@ from codexed.models import (
     ThreadResponse,
     WebrtcThreadRealtimeStartTransport,
 )
+
+
+if TYPE_CHECKING:
+    from codexed.client.realtime import RealtimeSession
 
 
 THREAD_ID = "thread-1"
@@ -193,6 +197,35 @@ async def test_exit_does_not_wait_forever_for_the_closed_notification(
             pass
     assert server.methods() == ["thread/realtime/start", "thread/realtime/stop"]
     assert f"realtime:{THREAD_ID}" not in server.client._realtime_queues
+
+
+async def consume(rt: RealtimeSession) -> list[str]:
+    return [event.method.removeprefix("thread/realtime/") async for event in rt]
+
+
+@pytest.mark.parametrize("last_events", [0, 1, 2])
+async def test_leaving_ends_a_task_that_receives(last_events: int) -> None:
+    """The receiver gets everything, whichever side an event would have woken up first."""
+    server = FakeServer([STARTED], on_stop=[*[DELTA] * last_events, CLOSED])
+    async with asyncio.timeout(2):  # less than STOP_TIMEOUT
+        async with server.session.realtime("audio") as rt:
+            receiver = asyncio.create_task(consume(rt))
+            await asyncio.sleep(0)
+        assert await receiver == [*["transcript/delta"] * last_events, "closed"]
+
+
+async def test_leaving_ends_a_task_that_receives_without_a_closed_notification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from codexed.client import realtime
+
+    monkeypatch.setattr(realtime, "STOP_TIMEOUT", 0.05)
+    server = FakeServer([STARTED], on_stop=[DELTA])
+    async with asyncio.timeout(2):
+        async with server.session.realtime("audio") as rt:
+            receiver = asyncio.create_task(consume(rt))
+            await asyncio.sleep(0)
+        assert await receiver == ["transcript/delta"]
 
 
 async def test_second_realtime_session_is_rejected_without_disturbing_the_first() -> None:

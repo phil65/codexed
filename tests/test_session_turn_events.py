@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 import pytest
@@ -390,6 +390,30 @@ async def test_strict_schema_of_a_recursive_model_has_no_ref_with_siblings() -> 
     parent = schema["properties"]["parent"]
     assert parent["description"] == "Where it is"
     assert parent["properties"]["parent"] == {"$ref": "#/$defs/Node"}
+
+
+async def test_strict_schema_of_a_discriminated_union_and_a_set() -> None:
+    """Strict mode has neither `oneOf` nor `uniqueItems`."""
+
+    class Cat(BaseModel):
+        kind: Literal["cat"]
+        lives: int = 9
+
+    class Dog(BaseModel):
+        kind: Literal["dog"]
+
+    class Owner(BaseModel):
+        pet: Annotated[Cat | Dog, Field(discriminator="kind", description="The pet")]
+        others: list[Annotated[Cat | Dog, Field(discriminator="kind")]]
+        tags: set[str]
+
+    schema = _to_strict_json_schema(TypeAdapter(Owner).json_schema())
+    either = [{"$ref": "#/$defs/Cat"}, {"$ref": "#/$defs/Dog"}]
+    properties = schema["properties"]
+    assert properties["pet"] == {"anyOf": either, "description": "The pet", "title": "Pet"}
+    assert properties["others"]["items"] == {"anyOf": either}
+    assert properties["tags"] == {"type": "array", "items": {"type": "string"}, "title": "Tags"}
+    assert schema["$defs"]["Cat"]["required"] == ["kind", "lives"]
 
 
 async def test_output_schema_with_arbitrary_mapping_raises_value_error() -> None:

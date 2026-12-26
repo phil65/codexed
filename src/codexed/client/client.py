@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Mapping
 import inspect
 import logging
 from typing import TYPE_CHECKING, Any
+import uuid
 from warnings import deprecated
 
 from pydantic import TypeAdapter, ValidationError
@@ -24,6 +25,7 @@ from codexed.models import (
     CollaborationModeListResponse,
     CommandExecParams,
     CommandExecResponse,
+    CommandExecTerminateParams,
     ConfigBatchWriteParams,
     ConfigReadParams,
     ConfigReadResponse,
@@ -69,6 +71,11 @@ from codexed.models import (
     codex_event_adapter,
 )
 from codexed.models.mcp_server import ResourceContents
+from codexed.models.v2_protocol import (
+    ThreadArchivedMessage,
+    ThreadClosedMessage,
+    ThreadDeletedMessage,
+)
 from codexed.request_handlers import (
     SERVER_REQUEST_COMMAND_APPROVAL,
     SERVER_REQUEST_DYNAMIC_TOOL_CALL,
@@ -125,6 +132,9 @@ if TYPE_CHECKING:
     from codexed.transport import Transport
 
 logger = logging.getLogger(__name__)
+
+TERMINATE_COMMAND_TIMEOUT = 5.0
+"""Seconds a cancelled ``command_exec`` waits for its ``command/exec/terminate``."""
 
 type EventListener = Callable[[CodexEvent], Awaitable[None] | None]
 """Receives events that belong to no running turn."""
@@ -189,6 +199,8 @@ class CodexClient:
             env_vars=env_vars,
             mcp_servers=mcp_servers,
         )
+        # On the command line of the app-server: `merge_config` needs them for the threads
+        self._mcp_servers = tp._mcp_servers if isinstance(tp, StdioTransport) else {}
         self.dispatch = Dispatch(
             tp,
             on_notification=self._handle_notification,
@@ -313,8 +325,10 @@ class CodexClient:
             personality: Personality preset (none, friendly, pragmatic)
             ephemeral: If true, thread is not persisted to disk
             dynamic_tools: Dynamic tool specifications
-            mcp_servers: Per-thread MCP server configurations.
-                Merged into ``config`` under the ``mcp_servers`` key.
+            mcp_servers: MCP servers of this thread, in addition to those of the client and of
+                the user's Codex config. One with the name of another replaces it (with
+                ``enabled=False`` to turn that one off). Merged into ``config`` under the
+                ``mcp_servers`` key, whose entries win.
             experimental_raw_events: Emit raw Responses API items (internal)
             session_start_source: Source of the session start
             environments: List of environment variables to set for the thread
@@ -337,6 +351,7 @@ class CodexClient:
             code_mode,
             mcp_servers,
             mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
+            client_mcp_servers=self._mcp_servers,
         )
         params = ThreadStartParams(
             cwd=cwd,
@@ -408,7 +423,7 @@ class CodexClient:
             code_mode: Enable experimental code mode feature flag
             service_tier: Service tier
             personality: Personality override
-            mcp_servers: Per-thread MCP server configurations
+            mcp_servers: Per-thread MCP server configurations, see `thread_start`
             exclude_turns: If true, exclude turns from the thread's history
             permissions: Named permissions profile ID (cannot be combined with sandbox)
             use_search_mcp: Web search through MCP (True) or the native web search (False);
@@ -430,6 +445,7 @@ class CodexClient:
             code_mode,
             mcp_servers,
             mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
+            client_mcp_servers=self._mcp_servers,
         )
         params = ThreadResumeParams(
             thread_id=thread_id,
@@ -500,7 +516,7 @@ class CodexClient:
             code_mode: Enable experimental code mode feature flag
             service_tier: Service tier
             ephemeral: If true, forked thread is not persisted
-            mcp_servers: Per-thread MCP server configurations
+            mcp_servers: Per-thread MCP server configurations, see `thread_start`
             last_turn_id: Fork through this turn (inclusive), omitting later turns
             before_turn_id: Fork before this turn, excluding it and all later turns
             exclude_turns: When true, return only thread metadata and live fork state
@@ -529,6 +545,7 @@ class CodexClient:
             code_mode,
             mcp_servers,
             mcp_elicitation_for_approvals=self._effective_mcp_elicitation_for_approvals(),
+            client_mcp_servers=self._mcp_servers,
         )
         params = ThreadForkParams(
             thread_id=thread_id,
@@ -803,17 +820,34 @@ class CodexClient:
 
         Returns:
             CommandExecResponse with exit_code, stdout, stderr
+
+        Cancelling it ends the command (``command/exec/terminate``).
         """
+        process_id = f"codexed-{uuid.uuid4()}"  # without one, it could not be terminated
         params = CommandExecParams(
             command=command,
+            process_id=process_id,
             cwd=cwd,
             output_bytes_cap=output_bytes_cap,
             sandbox_policy=sandbox_policy,
             timeout_ms=timeout_ms,
             permission_profile=permission_profile,
         )
-        result = await self.dispatch.send_request("command/exec", params)
+        try:
+            result = await self.dispatch.send_request("command/exec", params)
+        except asyncio.CancelledError:
+            await self._terminate_command(process_id)
+            raise
         return CommandExecResponse.model_validate(result)
+
+    async def _terminate_command(self, process_id: str) -> None:
+        """Stop a command whose caller was cancelled (best effort, bounded)."""
+        params = CommandExecTerminateParams(process_id=process_id)
+        try:
+            async with asyncio.timeout(TERMINATE_COMMAND_TIMEOUT):
+                await self.dispatch.send_request("command/exec/terminate", params)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Terminating command %s failed: %s", process_id, exc)
 
     # ========================================================================
     # MCP server methods
@@ -1127,6 +1161,8 @@ class CodexClient:
             request_id = event.params.request_id
             if self.dispatch.cancel_server_request(request_id):
                 logger.debug("Server request %s was resolved: handler cancelled", request_id)
+        elif isinstance(event, ThreadClosedMessage | ThreadArchivedMessage | ThreadDeletedMessage):
+            self._active_threads.discard(event.params.thread_id)  # the server unloaded it
 
         thread_id = params.get("threadId")
 
@@ -1261,6 +1297,7 @@ class CodexClient:
     def _handle_close(self, error: Exception) -> None:
         """End every turn and realtime stream: no more events will come."""
         logger.debug("Ending open streams: %s", error)
+        self._active_threads.clear()  # the next app-server has none of them loaded
         for queues in self._turn_queues.values():
             for queue in queues:
                 queue.put_nowait(None)

@@ -49,6 +49,19 @@ is already closing.
 """
 
 
+class _EventQueue(asyncio.Queue["CodexEvent | None"]):
+    """Tells when its last event was put, without taking it away from the reader."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ended = asyncio.Event()
+
+    def _put(self, item: CodexEvent | None) -> None:
+        super()._put(item)
+        if item is None or isinstance(item, ThreadRealtimeClosedMessage):
+            self.ended.set()
+
+
 class RealtimeStartOptions(TypedDict, total=False):
     """Optional ``thread/realtime/start`` settings (all EXPERIMENTAL in Codex).
 
@@ -95,7 +108,8 @@ class RealtimeSession:
     SDP answer (``thread/realtime/sdp``), available as :attr:`sdp_answer`.
     A ``thread/realtime/error`` (or the session closing) before that raises
     :class:`~codexed.RealtimeError`. Events that arrive while starting are kept
-    and yielded first when iterating. Exiting sends ``thread/realtime/stop``.
+    and yielded first when iterating. Exiting sends ``thread/realtime/stop``; a task that
+    iterates meanwhile gets the remaining events, then its iteration ends.
     """
 
     def __init__(
@@ -113,7 +127,7 @@ class RealtimeSession:
         self._client = client
         self._thread_id = thread_id
         self._session_id = realtime_session_id
-        self._queue: asyncio.Queue[CodexEvent | None] = asyncio.Queue()
+        self._queue = _EventQueue()
         self._pending: deque[CodexEvent] = deque()
         self._closed = False
         self._queue_key = f"realtime:{thread_id}"
@@ -227,16 +241,15 @@ class RealtimeSession:
             ):
                 params = ThreadRealtimeStopParams(thread_id=self._thread_id)
                 await self._client.dispatch.send_request("thread/realtime/stop", params)
-                # Drain until we get the closed notification (bounded: it may never come)
+                # Bounded: the closed notification may never come. The events are left to a task
+                # that still iterates.
                 async with asyncio.timeout(STOP_TIMEOUT):
-                    while True:
-                        event = await self._queue.get()
-                        if event is None or isinstance(event, ThreadRealtimeClosedMessage):
-                            break
+                    await self._queue.ended.wait()
         except Exception:
             logger.debug("Error during realtime cleanup", exc_info=True)
         finally:
             self._unregister_queue()
+            self._queue.put_nowait(None)  # ends the iteration if there was no closed event
 
     def __aiter__(self) -> AsyncIterator[CodexEvent]:
         return self
