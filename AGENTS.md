@@ -117,6 +117,9 @@ pull requests, the weekly and manual runs the full one.
 
 ## Specs
 
+`.repodeck.toml` has the upstreams with their pins (`[[watch]]`) and the recurring jobs with their steps
+(`[[tasks]]`, e.g. `regen-protocol`): look there before a sync.
+
 | Spec | URL | Targets | Code | Update check |
 |---|---|---|---|---|
 | Codex app-server protocol (v2 JSON schema) | https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md | codex-cli 0.180.0 (recorded in the `#   codex:` header of `v2_protocol.py`) | `src/codexed/models/v2_protocol.py` (generated), `scripts/generate_codex_reference_models.py`, `src/codexed/client/` | `codex --version` vs. the `#   codex:` header line; https://github.com/openai/codex/releases |
